@@ -315,7 +315,7 @@ body { margin: 0; }
     return {
       expenses: Array.isArray(s.expenses) ? s.expenses : [],
       income: Array.isArray(s.income) ? s.income : [],
-      cats: (Array.isArray(s.cats) && s.cats.length) ? s.cats : defCats(),
+      cats: Array.isArray(s.cats) ? s.cats : defCats(),
       recurring: Array.isArray(s.recurring) ? s.recurring : [],
       applied: (s.applied && typeof s.applied === 'object') ? s.applied : {},
       recIncome: Array.isArray(s.recIncome) ? s.recIncome : [],
@@ -1283,7 +1283,7 @@ body { margin: 0; }
       } catch (e3) { toast('حدّد النص وانسخه يدويًا'); }
       return;
     }
-    if (act === 'del-cat') { state.cats.splice(parseInt(el.getAttribute('data-i'), 10), 1); if (!state.cats.length) { state.cats = defCats(); } save(); render(); return; }
+    if (act === 'del-cat') { state.cats.splice(parseInt(el.getAttribute('data-i'), 10), 1); save(); render(); return; }
     if (act === 'del-sub') {
       var ci = parseInt(el.getAttribute('data-i'), 10);
       var si = parseInt(el.getAttribute('data-j'), 10);
