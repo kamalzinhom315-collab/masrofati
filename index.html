@@ -751,7 +751,7 @@ body { margin: 0; }
   }
   function autoApply() { var c = todayStr().slice(0, 7); return applyRecInc(c) + applyRecExp(c); }
 
-  /* ---------- balances: cash in hand and the Visa card ---------- */
+  /* ---------- Visa balance (cash in hand is not tracked; the daily pocket covers it) ---------- */
   var ACCN = { cash: 'كاش', visa: 'فيزا' };
   function createdAt(id) {
     var t = parseInt(String(id || '').slice(0, 8), 36);
@@ -782,30 +782,23 @@ body { margin: 0; }
     return Math.round(v * 100) / 100;
   }
   function walletHTML() {
-    var c = balanceOf('cash');
     var v = balanceOf('visa');
-    var anySet = state.accounts.cash.set || state.accounts.visa.set;
+    var anySet = state.accounts.visa.set;
     var h = '<div class="card" style="margin-top:10px">';
     if (!anySet || ui.editBal) {
-      h += '<div class="row2"><span>' + (anySet ? 'تعديل الرصيد' : 'معايا كام دلوقتي؟') + '</span></div>';
-      h += '<form id="balform" autocomplete="off" style="margin-top:8px"><div class="grid2">';
-      h += '<div class="field"><label for="b-cash">كاش في إيدي (ج.م)</label><input type="text" inputmode="decimal" id="b-cash" placeholder="0" value="' + (c === null ? '' : esc(c)) + '"></div>';
-      h += '<div class="field"><label for="b-visa">على الفيزا (ج.م)</label><input type="text" inputmode="decimal" id="b-visa" placeholder="0" value="' + (v === null ? '' : esc(v)) + '"></div></div>';
+      h += '<div class="row2"><span>' + (anySet ? 'تعديل رصيد الفيزا' : 'معايا كام على الفيزا دلوقتي؟') + '</span></div>';
+      h += '<form id="balform" autocomplete="off" style="margin-top:8px"><div class="field"><label for="b-visa">على الفيزا (ج.م)</label><input type="text" inputmode="decimal" id="b-visa" placeholder="0" value="' + (v === null ? '' : esc(v)) + '"></div>';
       h += '<div class="actions"><button type="submit" class="btn gold">حفظ</button>' + (anySet ? '<button type="button" class="btn" data-act="cancel-bal">إلغاء</button>' : '') + '</div></form>';
-      h += '<div class="hint">اكتب اللي معاك دلوقتي. بعد كده المصروف الكاش بينقص الكاش، ومصروف الكارت بينقص الفيزا، والدخل بيزيد الفيزا أو الكاش حسب اللي تختاره.</div>';
+      h += '<div class="hint">اكتب اللي على الفيزا دلوقتي. بعد كده أي مصروف تسجّله بالدفع "فيزا" بيتخصم منها، والدخل اللي بيتحط في الفيزا بيزيدها.</div>';
     } else if (ui.showTransfer) {
-      h += '<div class="row2"><span>تحويل بين الكاش والفيزا</span></div>';
+      h += '<div class="row2"><span>سحب أو إيداع على الفيزا</span></div>';
       h += '<form id="trform" autocomplete="off" style="margin-top:8px"><div class="grid2">';
       h += '<div class="field"><label for="t-dir">النوع</label><select id="t-dir"><option value="visa>cash">سحبت كاش من الفيزا</option><option value="cash>visa">حطيت كاش في الفيزا</option></select></div>';
       h += '<div class="field"><label for="t-amt">المبلغ (ج.م)</label><input type="text" inputmode="decimal" id="t-amt" placeholder="0"></div></div>';
       h += '<div class="actions"><button type="submit" class="btn gold">تسجيل</button><button type="button" class="btn" data-act="cancel-tr">إلغاء</button></div></form>';
     } else {
-      h += '<div class="row2"><span>معايا كام</span><b class="num">' + fmt((c || 0) + (v || 0)) + ' ج.م</b></div>';
-      h += '<div class="tiles" style="margin-top:8px">';
-      [['كاش في إيدي', c], ['على الفيزا', v]].forEach(function (p) {
-        h += '<div class="tile"><div class="k">' + p[0] + '</div><div class="v' + (p[1] !== null && p[1] < 0 ? ' bad' : '') + '">' + (p[1] === null ? '—' : fmt(p[1])) + '</div></div>';
-      });
-      h += '</div><div class="actions"><button type="button" class="btn sm" data-act="edit-bal">تعديل الرصيد</button><button type="button" class="btn sm" data-act="show-tr">تحويل بين الكاش والفيزا</button></div>';
+      h += '<div class="row2"><span>على الفيزا</span><b class="num' + (v !== null && v < 0 ? ' bad' : '') + '">' + fmt(v || 0) + ' ج.م</b></div>';
+      h += '<div class="actions" style="margin-top:8px"><button type="button" class="btn sm" data-act="edit-bal">تعديل الرصيد</button><button type="button" class="btn sm" data-act="show-tr">سحب أو إيداع</button></div>';
     }
     return h + '</div>';
   }
@@ -1327,7 +1320,7 @@ body { margin: 0; }
     $('f-cat').innerHTML = catOptions(cat);
     $('f-sub').innerHTML = subOptions(cat, e ? e.sub : '');
     var ph = '<option value="">غير محدد</option>';
-    PAYS.forEach(function (p) { ph += '<option value="' + esc(p) + '"' + (e && e.pay === p ? ' selected' : '') + '>' + esc(p) + '</option>'; });
+    PAYS.forEach(function (p) { ph += '<option value="' + esc(p) + '"' + (e && e.pay === p ? ' selected' : '') + '>' + esc(p === 'كارت' ? 'فيزا' : p) + '</option>'; });
     $('f-pay').innerHTML = ph;
     $('f-note').value = e ? (e.note || '') : '';
     $('f-del').hidden = !e;
@@ -1425,11 +1418,11 @@ body { margin: 0; }
     if (f.id === 'balform') {
       var anyBal = false;
       var nowTs = Date.now();
-      [['cash', 'b-cash'], ['visa', 'b-visa']].forEach(function (p) {
+      [['visa', 'b-visa']].forEach(function (p) {
         var raw = $(p[1]).value.replace(/^\s+|\s+$/g, '');
         if (raw !== '') { state.accounts[p[0]] = { set: true, bal: norm(raw), asOf: todayStr(), at: nowTs }; anyBal = true; }
       });
-      if (!anyBal) { toast('اكتب الكاش أو الفيزا'); return; }
+      if (!anyBal) { toast('اكتب رصيد الفيزا'); return; }
       ui.editBal = false;
       save(); render(); toast('اتسجل رصيدك');
       return;
