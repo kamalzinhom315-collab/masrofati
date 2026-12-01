@@ -225,7 +225,7 @@ body { margin: 0; }
       <div class="field"><label for="f-amount">المبلغ (ج.م)</label><input type="text" inputmode="decimal" id="f-amount" placeholder="0" required></div>
     </div>
     <div class="hint" id="f-pk"></div>
-    <div class="field"><label for="f-title">البيان</label><input type="text" id="f-title" placeholder="مثال: غدا" required></div>
+    <div class="field"><label for="f-title">البيان (اختياري)</label><input type="text" id="f-title" placeholder="لو سيبته فاضي هيتسجل باسم الفئة"></div>
     <div class="grid2">
       <div class="field"><label for="f-cat">الفئة</label><select id="f-cat"></select></div>
       <div class="field"><label for="f-sub">الفئة الفرعية</label><select id="f-sub"></select></div>
@@ -1218,7 +1218,7 @@ body { margin: 0; }
     });
     h += '</div>';
     h += '<form class="card" id="recform" autocomplete="off" style="margin-top:10px">';
-    h += '<div class="grid2"><div class="field"><label for="r-title">البيان</label><input type="text" id="r-title" placeholder="اشتراك إنترنت" required></div>';
+    h += '<div class="grid2"><div class="field"><label for="r-title">البيان (اختياري)</label><input type="text" id="r-title" placeholder="اشتراك إنترنت"></div>';
     h += '<div class="field"><label for="r-amount">المبلغ (ج.م)</label><input type="text" inputmode="decimal" id="r-amount" required></div></div>';
     h += '<div class="grid2"><div class="field"><label for="r-cat">الفئة</label><select id="r-cat">' + catOptions(state.cats.length ? state.cats[0].name : '') + '</select></div>';
     h += '<div class="field"><label for="r-day">يوم الشهر</label><input type="text" inputmode="numeric" id="r-day" value="1" required></div></div>';
@@ -1287,7 +1287,8 @@ body { margin: 0; }
     var amt = norm($('f-amount').value);
     var title = $('f-title').value.replace(/^\s+|\s+$/g, '');
     var date = $('f-date').value;
-    if (!(amt > 0) || !title || !date) { toast('اكتب البيان والمبلغ والتاريخ'); return; }
+    if (!(amt > 0) || !date) { toast('اكتب المبلغ والتاريخ'); return; }
+    if (!title) { title = $('f-sub').value || $('f-cat').value || 'مصروف'; }
     var rec = { date: date, title: title, amount: amt, cat: $('f-cat').value, sub: $('f-sub').value, pay: $('f-pay').value, note: $('f-note').value.replace(/^\s+|\s+$/g, '') };
     if (ui.editExp) {
       for (var i = 0; i < state.expenses.length; i++) {
@@ -1468,7 +1469,8 @@ body { margin: 0; }
       var t = $('r-title').value.replace(/^\s+|\s+$/g, '');
       var a = norm($('r-amount').value);
       var d = Math.round(norm($('r-day').value));
-      if (!t || !(a > 0)) { toast('اكتب البيان والمبلغ'); return; }
+      if (!(a > 0)) { toast('اكتب المبلغ'); return; }
+      if (!t) { t = $('r-cat').value || 'مصروف ثابت'; }
       if (d < 1) { d = 1; }
       if (d > 31) { d = 31; }
       var nr = { id: uid(), title: t, amount: a, cat: $('r-cat').value, sub: '', day: d };
