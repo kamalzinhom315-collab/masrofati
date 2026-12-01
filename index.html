@@ -344,6 +344,8 @@ body { margin: 0; }
   var state = load();
   /* ---------- server sync (db capability), localStorage stays as a local copy ---------- */
   var SYNCKEY = 'masrofati_synced';
+  var PENDKEY = 'masrofati_pending';
+  var SIGKEY = 'masrofati_sig';
   var dbs = { col: null, ready: false, edited: false, sig: {}, busy: false, dirty: false, timer: null, fails: 0, status: 'local' };
 
   function canon(o) {
@@ -351,11 +353,20 @@ body { margin: 0; }
     if (Array.isArray(o)) { return '[' + o.map(canon).join(',') + ']'; }
     return '{' + Object.keys(o).sort().map(function (k) { return JSON.stringify(k) + ':' + canon(o[k]); }).join(',') + '}';
   }
+  function hsh(str) { var h = 5381; for (var i = 0; i < str.length; i++) { h = ((h << 5) + h + str.charCodeAt(i)) | 0; } return h; }
+  function isPending() { try { return localStorage.getItem(PENDKEY) === '1'; } catch (e) { return false; } }
+  function setPending(v) { try { if (v) { localStorage.setItem(PENDKEY, '1'); } else { localStorage.removeItem(PENDKEY); } } catch (e) {} }
+  function persistSig() {
+    var m = {};
+    Object.keys(dbs.sig).forEach(function (id) { m[id] = hsh(dbs.sig[id]); });
+    try { localStorage.setItem(SIGKEY, JSON.stringify(m)); } catch (e) {}
+  }
+  function loadSaved() { try { return JSON.parse(localStorage.getItem(SIGKEY) || '{}') || {}; } catch (e) { return {}; } }
   function setStatus(s) {
     dbs.status = s;
     var el = $('sync');
     if (!el) { return; }
-    var t = { local: 'محفوظ على الجهاز بس', loading: 'جاري المزامنة...', ok: 'متزامن مع حسابك', err: 'تعذّرت المزامنة، بياناتك محفوظة على الجهاز' };
+    var t = { local: 'محفوظ على الجهاز بس', loading: 'جاري المزامنة...', ok: 'متزامن مع حسابك', err: 'مفيش اتصال، بياناتك محفوظة على الجهاز وهتتزامن لما النت يرجع' };
     el.textContent = t[s] || '';
     el.className = 'sync ' + s;
   }
@@ -437,7 +448,7 @@ body { margin: 0; }
     if (dbs.busy) { dbs.dirty = true; return; }
     var docs = docsFromState();
     var todo = Object.keys(docs).filter(function (id) { return canon(docs[id]) !== dbs.sig[id]; });
-    if (!todo.length) { return; }
+    if (!todo.length) { setPending(false); if (dbs.status === 'err' || dbs.status === 'loading') { setStatus('ok'); } return; }
     dbs.busy = true;
     dbs.dirty = false;
     setStatus('loading');
@@ -445,7 +456,8 @@ body { margin: 0; }
       if (i >= todo.length) {
         dbs.busy = false;
         dbs.fails = 0;
-        if (dbs.dirty) { flush(); } else { setStatus('ok'); }
+        persistSig();
+        if (dbs.dirty) { flush(); } else { setPending(false); setStatus('ok'); }
         return;
       }
       var id = todo[i];
@@ -453,19 +465,45 @@ body { margin: 0; }
       dbs.col.doc(id).set(docs[id]).then(function () { dbs.sig[id] = c; next(i + 1); }, function () {
         dbs.busy = false;
         dbs.fails++;
+        persistSig();
         setStatus('err');
-        if (dbs.fails < 4) { dbs.timer = setTimeout(function () { dbs.timer = null; flush(); }, 8000); }
+        dbs.timer = setTimeout(function () { dbs.timer = null; flush(); }, Math.min(60000, 5000 * dbs.fails));
       });
     }
     next(0);
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    setPending(true);
     if (!dbs.ready) { dbs.edited = true; return; }
     if (dbs.col) {
       if (dbs.timer) { clearTimeout(dbs.timer); }
       dbs.timer = setTimeout(function () { dbs.timer = null; flush(); }, 400);
     }
+  }
+  function reconcile(remote, rs) {
+    var saved = loadSaved();
+    var local = docsFromState();
+    var ids = {};
+    Object.keys(remote).forEach(function (k) { ids[k] = 1; });
+    Object.keys(local).forEach(function (k) { ids[k] = 1; });
+    var fin = {};
+    var conflict = false;
+    Object.keys(ids).forEach(function (id) {
+      var R = remote[id];
+      var L = local[id];
+      var sh = saved[id];
+      var rc = R ? hsh(canon(R)) : null;
+      var lc = L ? hsh(canon(L)) : null;
+      if (R && L && rc === lc) { fin[id] = L; return; }
+      if (!R) { fin[id] = L; return; }
+      if (!L) { if (sh !== undefined && sh === rc) { return; } fin[id] = R; return; }
+      if (sh !== undefined && sh === rc) { fin[id] = L; return; }
+      if (sh !== undefined && sh === lc) { fin[id] = R; return; }
+      conflict = true;
+    });
+    if (conflict) { return mergeStates(rs, state); }
+    return stateFromDocs(fin);
   }
   function onRemote(snap) {
     var meta = snap.metadata || {};
@@ -475,11 +513,15 @@ body { margin: 0; }
     if (!dbs.ready) {
       var synced = false;
       try { synced = localStorage.getItem(SYNCKEY) === '1'; } catch (e) {}
-      Object.keys(remote).forEach(function (id) { dbs.sig[id] = canon(remote[id]); });
+      var pend = isPending();
       if (Object.keys(remote).length) {
         var rs = stateFromDocs(remote);
-        state = (synced && !dbs.edited) ? rs : mergeStates(rs, state);
+        if (synced && !dbs.edited && !pend) { state = rs; }
+        else if (synced) { state = reconcile(remote, rs); }
+        else { state = mergeStates(rs, state); }
       }
+      Object.keys(remote).forEach(function (id) { dbs.sig[id] = canon(remote[id]); });
+      persistSig();
       dbs.ready = true;
       try { localStorage.setItem(SYNCKEY, '1'); } catch (e2) {}
       autoApply();
@@ -490,12 +532,14 @@ body { margin: 0; }
     }
     if (meta.hasPendingWrites) { return; }
     if (dbs.busy || dbs.dirty || dbs.timer) { return; }
+    if (isPending()) { flush(); return; }
     var changed = false;
     Object.keys(remote).forEach(function (id) {
       var c = canon(remote[id]);
       if (dbs.sig[id] !== c) { dbs.sig[id] = c; changed = true; }
     });
     if (!changed) { return; }
+    persistSig();
     state = stateFromDocs(remote);
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e3) {}
     if (!editing()) { render(); }
@@ -610,21 +654,30 @@ body { margin: 0; }
     }
     if (!window.supabase || !window.supabase.createClient) { return; }
     try { sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } }); } catch (e3) { return; }
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(); } });
-    window.addEventListener('online', function () { dbs.fails = 0; if (dbs.ready) { flush(); } refresh(); });
-    setStatus('loading');
-    sb.auth.getSession().then(function (r) {
-      var s = r && r.data && r.data.session;
-      if (s) { startSession(s); return; }
-      return sb.auth.signInAnonymously().then(function (r2) {
-        if (r2.error || !r2.data || !r2.data.session) { setStatus('local'); return; }
-        startSession(r2.data.session);
-      });
-    }).catch(function () { setStatus('err'); });
+    var booting = false;
+    function boot() {
+      if (booting || uidNow) { return; }
+      booting = true;
+      setStatus('loading');
+      sb.auth.getSession().then(function (r) {
+        var s = r && r.data && r.data.session;
+        if (s) { booting = false; startSession(s); return; }
+        if ((r && r.error) || navigator.onLine === false) { booting = false; setStatus('err'); return; }
+        return sb.auth.signInAnonymously().then(function (r2) {
+          booting = false;
+          if (r2.error || !r2.data || !r2.data.session) { setStatus('err'); return; }
+          startSession(r2.data.session);
+        });
+      }).catch(function () { booting = false; setStatus('err'); });
+    }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { if (uidNow) { refresh(); } else { boot(); } } });
+    window.addEventListener('online', function () { dbs.fails = 0; if (uidNow) { if (dbs.ready) { flush(); } refresh(); } else { boot(); } });
+    boot();
   }
 
   var ui = { tab: 'home', month: todayStr().slice(0, 7), filter: '', q: '', renameCat: null, editExp: null, editInc: null, editRecInc: null, editPocket: false, pkDay: null, pkOther: false, from: '', to: '', editBal: false, showTransfer: false, undo: null, toastTimer: null };
   if (autoApply() > 0) { save(); }
+  window.addEventListener('online', function () { dbs.fails = 0; if (dbs.timer) { clearTimeout(dbs.timer); dbs.timer = null; } flush(); });
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && dbs.status !== 'loading' && autoApply() > 0) { save(); if (!editing()) { render(); } }
   });
