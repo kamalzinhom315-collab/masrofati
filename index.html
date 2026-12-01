@@ -433,7 +433,7 @@ body { margin: 0; }
     return !$('sheetbg').hidden || tag === 'input' || tag === 'textarea' || tag === 'select';
   }
   function flush() {
-    if (!dbs.col || !dbs.ready) { return; }
+    if (!dbs.col || !dbs.ready || dbs.frozen) { return; }
     if (dbs.busy) { dbs.dirty = true; return; }
     var docs = docsFromState();
     var todo = Object.keys(docs).filter(function (id) { return canon(docs[id]) !== dbs.sig[id]; });
@@ -555,6 +555,7 @@ body { margin: 0; }
       if (c.length !== 12) { c = genCode(); }
       sb.rpc('masrofati_make_code', { p_code: c }).then(function (r) {
         if (r.error) { return; }
+        if (myCode().length === 12) { return; }
         try { localStorage.setItem(CODEKEY, c); } catch (e2) {}
         if (ui.tab === 'settings' && !editing()) { render(); }
       }, function () {});
@@ -592,16 +593,21 @@ body { margin: 0; }
       ev.preventDefault();
       var v = normCode($('rc-in').value);
       if (v.length !== 12) { toast('الكود 12 حرف ورقم'); return; }
+      dbs.frozen = true;
+      function whenIdle(cb) { if (dbs.busy || dbs.timer) { setTimeout(function () { whenIdle(cb); }, 120); return; } cb(); }
+      whenIdle(function () { doRestore(v); });
+    });
+    function doRestore(v) {
       sb.rpc('masrofati_restore', { p_code: v }).then(function (r) {
-        if (r.error) { toast('حصلت مشكلة، جرّب تاني'); return; }
+        if (r.error) { dbs.frozen = false; toast('حصلت مشكلة، جرّب تاني'); return; }
         if (r.data === 1) {
           try { localStorage.setItem(CODEKEY, v); localStorage.removeItem(KEY); localStorage.setItem(SYNCKEY, '1'); } catch (e4) {}
           toast('اتسترجعت بياناتك');
           setTimeout(function () { location.reload(); }, 600);
-        } else if (r.data === 0) { toast('ده نفس حسابك الحالي'); }
-        else { toast('الكود غلط'); }
-      }, function () { toast('حصلت مشكلة، جرّب تاني'); });
-    });
+        } else if (r.data === 0) { dbs.frozen = false; toast('ده نفس حسابك الحالي'); }
+        else { dbs.frozen = false; toast('الكود غلط'); }
+      }, function () { dbs.frozen = false; toast('حصلت مشكلة، جرّب تاني'); });
+    }
     if (!window.supabase || !window.supabase.createClient) { return; }
     try { sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } }); } catch (e3) { return; }
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(); } });
