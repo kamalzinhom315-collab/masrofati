@@ -1,4 +1,4 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0e0f11"><title>مصروفاتي</title>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="مصروفاتي"><meta name="theme-color" content="#0e0f11"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png"><title>مصروفاتي</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -101,6 +101,7 @@ h2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 22px 0 8px;
 .cat .amt em { font-style: normal; color: var(--muted); font-weight: 400; font-size: 12px; margin-inline-start: 6px; }
 .bar { height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--gold); border-radius: 99px; }
+.linkbtn { background: none; border: 0; color: var(--gold); font: inherit; font-size: 12px; padding: 2px 6px; cursor: pointer; }
 .bar i.near { background: #f0883e; }
 .bar i.over { background: var(--bad); }
 .cat .subs { color: var(--muted); font-size: 12px; margin-top: 4px; }
@@ -602,6 +603,7 @@ body { margin: 0; }
     if (!window.supabase || !window.supabase.createClient) { return; }
     try { sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } }); } catch (e3) { return; }
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(); } });
+    window.addEventListener('online', function () { dbs.fails = 0; if (dbs.ready) { flush(); } refresh(); });
     setStatus('loading');
     sb.auth.getSession().then(function (r) {
       var s = r && r.data && r.data.session;
@@ -613,7 +615,7 @@ body { margin: 0; }
     }).catch(function () { setStatus('err'); });
   }
 
-  var ui = { tab: 'home', month: todayStr().slice(0, 7), filter: '', q: '', renameCat: null, editExp: null, editInc: null, editRecInc: null, editPocket: false, editBal: false, showTransfer: false, undo: null, toastTimer: null };
+  var ui = { tab: 'home', month: todayStr().slice(0, 7), filter: '', q: '', renameCat: null, editExp: null, editInc: null, editRecInc: null, editPocket: false, pkDay: null, pkOther: false, from: '', to: '', editBal: false, showTransfer: false, undo: null, toastTimer: null };
   if (autoApply() > 0) { save(); }
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && dbs.status !== 'loading' && autoApply() > 0) { save(); if (!editing()) { render(); } }
@@ -796,6 +798,12 @@ body { margin: 0; }
       else if (lp > 0) { h += '<div class="actions"><button type="button" class="btn sm" data-act="pk-same">نفس آخر مرة (' + fmt(lp) + ')</button></div>'; }
       h += '<div class="hint">المصاريف الكاش اللي بتسجلها النهاردة بتتخصم من المبلغ ده، وكمان من دخلك الشهري زي أي مصروف.</div>';
     }
+    h += '<div class="actions" style="margin-top:6px"><button type="button" class="linkbtn" data-act="pko-show">' + (ui.pkOther ? 'إخفاء' : 'نسيت تسجّل يوم فات؟') + '</button></div>';
+    if (ui.pkOther) {
+      var yd = new Date(); yd.setDate(yd.getDate() - 1);
+      var ys = yd.getFullYear() + '-' + pad(yd.getMonth() + 1) + '-' + pad(yd.getDate());
+      h += '<form class="inline" id="pkoform" autocomplete="off"><input type="date" id="pko-date" value="' + ys + '" max="' + todayStr() + '" aria-label="اليوم"><input type="text" inputmode="decimal" id="pko-amt" placeholder="نزلت بكام" aria-label="المبلغ"><button type="submit" class="btn gold">حفظ</button></form>';
+    }
     return h + '</div>';
   }
 
@@ -923,22 +931,27 @@ body { margin: 0; }
     return h + '</div>';
   }
 
+  function listTitle() { return ui.q ? 'نتايج البحث في كل الشهور' : ((ui.from || ui.to) ? 'مصاريف الفترة المحددة' : 'مصاريف ' + mLabel(ui.month)); }
   function listHTML() {
-    var m = ui.month;
-    var h = '<h2>' + (ui.q ? 'نتايج البحث في كل الشهور' : 'مصاريف ' + esc(mLabel(m))) + '</h2>';
+    var h = '<h2>' + esc(listTitle()) + '</h2>';
     h += '<div class="grid2" style="margin-bottom:10px"><div class="field"><label for="q">بحث</label><input type="search" id="q" placeholder="ابحث بالبيان" value="' + esc(ui.q) + '"></div>';
     h += '<div class="field"><label for="flt">الفئة</label><select id="flt"><option value="">كل الفئات</option>';
     state.cats.forEach(function (c) {
       h += '<option value="' + esc(c.name) + '"' + (ui.filter === c.name ? ' selected' : '') + '>' + esc(c.name) + '</option>';
     });
     h += '</select></div></div>';
+    h += '<div class="grid2" style="margin-bottom:10px"><div class="field"><label for="df-from">من تاريخ</label><input type="date" id="df-from" value="' + esc(ui.from) + '"></div>';
+    h += '<div class="field"><label for="df-to">إلى تاريخ</label><input type="date" id="df-to" value="' + esc(ui.to) + '"></div></div>';
+    if (ui.from || ui.to) { h += '<div class="actions" style="margin:-4px 0 8px"><button type="button" class="btn sm" data-act="rng-clear">مسح الفترة ورجوع للشهر</button></div>'; }
     return h + '<div id="listout">' + listItems() + '</div>';
   }
 
   function listItems() {
     var m = ui.month;
-    var ex = ui.q ? state.expenses.slice() : monthExp(m);
+    var ranged = !!(ui.from || ui.to);
+    var ex = (ui.q || ranged) ? state.expenses.slice() : monthExp(m);
     var h = '';
+    if (ranged) { ex = ex.filter(function (e) { return (!ui.from || e.date >= ui.from) && (!ui.to || e.date <= ui.to); }); }
     if (ui.filter) { ex = ex.filter(function (e) { return e.cat === ui.filter; }); }
     if (ui.q) {
       var q = ui.q.toLowerCase();
@@ -946,9 +959,21 @@ body { margin: 0; }
         return (String(e.title) + ' ' + (e.note || '') + ' ' + (e.cat || '') + ' ' + (e.sub || '')).toLowerCase().indexOf(q) >= 0;
       });
     }
-    if (!ex.length) {
+    var pkOnly = [];
+    if (!ui.q && !ui.filter) {
+      Object.keys(state.pockets).forEach(function (d) {
+        if (!pocketHas(d)) { return; }
+        var inView = ranged ? ((!ui.from || d >= ui.from) && (!ui.to || d <= ui.to)) : (d.slice(0, 7) === m);
+        if (!inView) { return; }
+        var has = false;
+        ex.forEach(function (e) { if (e.date === d) { has = true; } });
+        if (!has) { pkOnly.push(d); }
+      });
+    }
+    if (!ex.length && !pkOnly.length) {
       return '<div class="empty">مفيش مصاريف هنا.</div>';
     }
+    if (ui.q || ranged || ui.filter) { h += '<div class="hint" style="margin:0 2px 8px">الإجمالي ' + fmt(total(ex)) + ' ج.م · ' + ex.length + ' مصروف</div>'; }
     ex.sort(function (a, b) {
       if (a.date === b.date) { return a.id < b.id ? 1 : -1; }
       return a.date < b.date ? 1 : -1;
@@ -960,11 +985,17 @@ body { margin: 0; }
       map[e.date].items.push(e);
       map[e.date].sum += Number(e.amount) || 0;
     });
+    pkOnly.forEach(function (d) { map[d] = { date: d, items: [], sum: 0 }; groups.push(map[d]); });
+    groups.sort(function (x, y) { return x.date < y.date ? 1 : -1; });
     groups.forEach(function (g) {
       h += '<div class="day"><span>' + dLabel(g.date) + '</span><span class="num">' + fmt(g.sum) + ' ج.م</span></div>';
-      if (pocketHas(g.date)) {
+      if (ui.pkDay === g.date) {
+        h += '<form class="inline pkdform" data-d="' + esc(g.date) + '" autocomplete="off"><input type="text" inputmode="decimal" id="pkd-amt" placeholder="نزلت بكام" aria-label="المبلغ" value="' + (pocketHas(g.date) ? esc(state.pockets[g.date]) : '') + '"><button type="submit" class="btn gold sm">حفظ</button><button type="button" class="btn sm" data-act="pkd-cancel">إلغاء</button></form>';
+      } else if (pocketHas(g.date)) {
         var pl = Number(state.pockets[g.date]) - cashSpent(g.date);
-        h += '<div class="pkrow">نزلت بـ ' + fmt(Number(state.pockets[g.date])) + ' · ' + (pl < 0 ? 'زيادة ' + fmt(-pl) : 'فاضل ' + fmt(pl)) + '</div>';
+        h += '<div class="pkrow">نزلت بـ ' + fmt(Number(state.pockets[g.date])) + ' · ' + (pl < 0 ? 'زيادة ' + fmt(-pl) : 'فاضل ' + fmt(pl)) + '<button type="button" class="linkbtn" data-act="pkd-edit" data-d="' + esc(g.date) + '">تعديل</button></div>';
+      } else {
+        h += '<div class="pkrow"><button type="button" class="linkbtn" data-act="pkd-edit" data-d="' + esc(g.date) + '">+ نزلت بكام اليوم ده؟</button></div>';
       }
       g.items.forEach(function (e) {
         var meta = esc(e.cat || '') + (e.sub ? ' › ' + esc(e.sub) : '') + (e.pay ? ' · ' + esc(e.pay) : '') + (e.note ? ' · ' + esc(e.note) : '');
@@ -1249,6 +1280,26 @@ body { margin: 0; }
       save(); render(); toast('اتسجل التحويل', true);
       return;
     }
+    if (f.className.indexOf('pkdform') >= 0) {
+      var pd = f.getAttribute('data-d');
+      var pv = Math.max(0, norm(f.querySelector('input').value));
+      if (pv > 0) { state.pockets[pd] = pv; } else { delete state.pockets[pd]; }
+      ui.pkDay = null;
+      save(); render();
+      toast(pv > 0 ? 'اتسجل المبلغ' : 'اتمسح المبلغ');
+      return;
+    }
+    if (f.id === 'pkoform') {
+      var od = $('pko-date').value;
+      var ov = Math.max(0, norm($('pko-amt').value));
+      if (!od || od > todayStr()) { toast('اختار يوم لحد النهاردة'); return; }
+      if (!(ov > 0)) { toast('اكتب المبلغ'); return; }
+      state.pockets[od] = ov;
+      ui.pkOther = false;
+      save(); render();
+      toast('اتسجل جيب يوم ' + od.slice(8, 10) + '/' + od.slice(5, 7));
+      return;
+    }
     if (f.id === 'pkform') {
       var pa = norm($('pk-amt').value);
       var td = todayStr();
@@ -1323,7 +1374,7 @@ body { margin: 0; }
       var out = $('listout');
       if (out) { out.innerHTML = listItems(); }
       var h2 = document.querySelector('#view h2');
-      if (h2) { h2.textContent = ui.q ? 'نتايج البحث في كل الشهور' : 'مصاريف ' + mLabel(ui.month); }
+      if (h2) { h2.textContent = listTitle(); }
     }
   });
 
@@ -1332,6 +1383,8 @@ body { margin: 0; }
     if (t.id === 'f-cat') { $('f-sub').innerHTML = subOptions(t.value, ''); }
     if (t.id === 'f-date' || t.id === 'f-pay') { updatePk(); }
     if (t.id === 'flt') { ui.filter = t.value; render(); }
+    if (t.id === 'df-from') { ui.from = t.value; render(); }
+    if (t.id === 'df-to') { ui.to = t.value; render(); }
   });
 
   /* ---------- clicks ---------- */
@@ -1379,6 +1432,10 @@ body { margin: 0; }
     if (act === 'cancel-bal') { ui.editBal = false; render(); return; }
     if (act === 'show-tr') { ui.showTransfer = true; ui.editBal = false; render(); return; }
     if (act === 'cancel-tr') { ui.showTransfer = false; render(); return; }
+    if (act === 'pkd-edit') { ui.pkDay = el.getAttribute('data-d'); render(); return; }
+    if (act === 'pkd-cancel') { ui.pkDay = null; render(); return; }
+    if (act === 'pko-show') { ui.pkOther = !ui.pkOther; render(); return; }
+    if (act === 'rng-clear') { ui.from = ''; ui.to = ''; render(); return; }
     if (act === 'edit-pk') { ui.editPocket = true; render(); return; }
     if (act === 'cancel-pk') { ui.editPocket = false; render(); return; }
     if (act === 'del-pk') { delete state.pockets[todayStr()]; ui.editPocket = false; save(); render(); toast('اتمسح مبلغ النهاردة'); return; }
@@ -1449,4 +1506,5 @@ body { margin: 0; }
   render();
   initSync();
 })();
-</script></body></html>
+</script>
+<script>if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }</script></body></html>
