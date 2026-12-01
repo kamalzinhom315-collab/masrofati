@@ -101,6 +101,8 @@ h2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 22px 0 8px;
 .cat .amt em { font-style: normal; color: var(--muted); font-weight: 400; font-size: 12px; margin-inline-start: 6px; }
 .bar { height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--gold); border-radius: 99px; }
+.fq { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fqbtn { border: 1px solid var(--line); background: var(--surface2); color: var(--fg); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .linkbtn { background: none; border: 0; color: var(--gold); font: inherit; font-size: 12px; padding: 2px 6px; cursor: pointer; }
 .bar i.near { background: #f0883e; }
 .bar i.over { background: var(--bad); }
@@ -807,6 +809,106 @@ body { margin: 0; }
     return h + '</div>';
   }
 
+  /* ---------- quick entry, frequent buttons, month-end forecast ---------- */
+  var PAYKW = [['محفظة', 'محفظة إلكترونية'], ['فودافون', 'محفظة إلكترونية'], ['انستا', 'محفظة إلكترونية'], ['إنستا', 'محفظة إلكترونية'], ['كارت', 'كارت'], ['فيزا', 'كارت'], ['تحويل', 'تحويل'], ['كاش', 'كاش'], ['نقدي', 'كاش']];
+  function parseQuick(text) {
+    var t = ' ' + String(text || '') + ' ';
+    var offset = 0;
+    var dm = /(أول|اول)\s*(امبارح|إمبارح|أمس|امس)/;
+    if (dm.test(t)) { offset = 2; t = t.replace(dm, ' '); }
+    else if (/امبارح|إمبارح|أمس|امس/.test(t)) { offset = 1; t = t.replace(/امبارح|إمبارح|أمس|امس/, ' '); }
+    var d = new Date();
+    d.setDate(d.getDate() - offset);
+    var date = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    var pay = '';
+    for (var i = 0; i < PAYKW.length; i++) {
+      if (t.indexOf(PAYKW[i][0]) >= 0) { pay = PAYKW[i][1]; t = t.replace(PAYKW[i][0], ' '); break; }
+    }
+    t = t.replace(/جنيه|جنية|egp/gi, ' ').replace(/(^|\s)ج\.?م?\.?(?=\s)/g, ' ');
+    var am = t.match(/[0-9٠-٩]+(?:[.,٫٬][0-9٠-٩]+)*/);
+    var amount = 0;
+    if (am) { amount = norm(am[0]); t = t.replace(am[0], ' '); }
+    var title = t.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+    return { amount: amount, pay: pay, date: date, title: title || 'مصروف' };
+  }
+  function guessCat(title) {
+    var key = String(title).toLowerCase();
+    var best = null;
+    var bestScore = 0;
+    var words = key.split(' ');
+    state.expenses.forEach(function (e) {
+      if (e.note === 'ثابت' || !e.cat) { return; }
+      var et = String(e.title).toLowerCase();
+      var score = 0;
+      if (et === key) { score = 3; }
+      else if (et.indexOf(key) >= 0 || key.indexOf(et) >= 0) { score = 2; }
+      else { words.forEach(function (w) { if (w.length > 2 && et.indexOf(w) >= 0) { score = 1; } }); }
+      if (score > bestScore || (score === bestScore && score > 0 && best && (e.date > best.date || (e.date === best.date && e.id > best.id)))) { best = e; bestScore = score; }
+    });
+    if (best && findCat(best.cat)) { return { cat: best.cat, sub: best.sub || '' }; }
+    if (findCat('أخرى')) { return { cat: 'أخرى', sub: '' }; }
+    return { cat: state.cats.length ? state.cats[0].name : '', sub: '' };
+  }
+  function quickAdd(text) {
+    var q = parseQuick(text);
+    if (!(q.amount > 0)) { toast('اكتب المبلغ، مثال: غدا 45 كاش'); return false; }
+    var g = guessCat(q.title);
+    var rec = { id: uid(), date: q.date, title: q.title, amount: q.amount, cat: g.cat, sub: g.sub, pay: q.pay, note: '' };
+    state.expenses.push(rec);
+    ui.undo = { type: 'expnew', id: rec.id };
+    save(); render();
+    toast('اتسجل: ' + q.title + ' ' + fmt(q.amount) + ' · ' + (rec.cat || 'من غير فئة'), true);
+    return true;
+  }
+  function frequent() {
+    var c = new Date();
+    c.setDate(c.getDate() - 90);
+    var cs = c.getFullYear() + '-' + pad(c.getMonth() + 1) + '-' + pad(c.getDate());
+    var by = {};
+    state.expenses.forEach(function (e) {
+      if (e.note === 'ثابت' || e.date < cs) { return; }
+      var k = String(e.title).toLowerCase().replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+      if (!k) { return; }
+      if (!by[k]) { by[k] = { n: 0, last: null }; }
+      by[k].n++;
+      var l = by[k].last;
+      if (!l || e.date > l.date || (e.date === l.date && e.id > l.id)) { by[k].last = e; }
+    });
+    return Object.keys(by).filter(function (k) { return by[k].n >= 2; }).sort(function (a, b) {
+      return (by[b].n - by[a].n) || (by[b].last.date > by[a].last.date ? 1 : -1);
+    }).slice(0, 6).map(function (k) { return by[k].last; });
+  }
+  function freqHTML() {
+    var list = frequent();
+    if (!list.length) { return ''; }
+    var h = '<div class="fq">';
+    list.forEach(function (e) {
+      h += '<button type="button" class="fqbtn" data-act="fq-add" data-id="' + esc(e.id) + '">' + esc(e.title) + ' ' + fmt(Number(e.amount) || 0) + '</button>';
+    });
+    return h + '</div>';
+  }
+  function forecastHTML(m, spent, inc) {
+    if (m !== todayStr().slice(0, 7)) { return ''; }
+    var day = parseInt(todayStr().slice(8, 10), 10);
+    var dim = daysIn(m);
+    if (day < 3 || !(spent > 0)) { return ''; }
+    var avg = spent / day;
+    var proj = avg * dim;
+    var left = dim - day;
+    var msg = 'على معدل صرفك (' + fmt(avg) + ' في اليوم) هتصرف حوالي ' + fmt(proj) + ' ج.م الشهر ده.';
+    var cls = '';
+    if (inc > 0) {
+      if (spent >= inc) { msg = 'صرفت كل دخل الشهر ده بالفعل.'; cls = 'bad'; }
+      else if (proj > inc) {
+        var dd = Math.floor(inc / avg);
+        msg = 'على المعدل ده فلوسك هتخلص حوالي يوم ' + dd + ' من الشهر، يعني قبل الآخر بـ ' + (dim - dd) + ' يوم.';
+        cls = 'bad';
+      } else { msg = 'على معدل صرفك (' + fmt(avg) + ' في اليوم) هتخلّص الشهر وفاضلك حوالي ' + fmt(inc - proj) + ' ج.م.'; cls = 'good'; }
+      if (spent < inc && left > 0) { msg += ' المتاح للصرف يوميًا لباقي الشهر: ' + fmt((inc - spent) / left) + ' ج.م.'; }
+    }
+    return '<div class="card" style="margin-top:10px"><div class="row2"><span>توقع آخر الشهر</span><b>' + fmt(proj) + ' ج.م</b></div><div class="hint ' + cls + '">' + msg + '</div></div>';
+  }
+
   function homeHTML() {
     var m = ui.month;
     var ex = monthExp(m);
@@ -828,6 +930,8 @@ body { margin: 0; }
       h += '<div class="sub">سجّل دخلك الشهري من تبويب الدخل علشان يظهر المتبقي</div>';
     }
     h += '</section>';
+    h += '<form class="inline" id="qform" autocomplete="off" style="margin-top:10px"><input type="text" id="q-in" placeholder="اكتب بسرعة: غدا 45 كاش" aria-label="إضافة سريعة"><button type="submit" class="btn gold">أضف</button></form>';
+    h += freqHTML();
     if (m === todayStr().slice(0, 7)) { h += walletHTML() + pocketCardHTML(); }
     h += '<div class="tiles">';
     h += '<div class="tile"><div class="k">الدخل</div><div class="v good">' + fmt(inc) + '</div></div>';
@@ -836,6 +940,7 @@ body { margin: 0; }
     h += '<div class="tile"><div class="k">عدد المصاريف</div><div class="v">' + ex.length + '</div></div>';
     h += '</div>';
 
+    h += forecastHTML(m, spent, inc);
     var goal = Number(state.goal) || 0;
     if (goal > 0) {
       h += '<div class="card" style="margin-top:10px"><div class="row2"><span>هدف الادخار ' + fmt(goal) + ' ج.م</span>';
@@ -1269,6 +1374,7 @@ body { margin: 0; }
       save(); render(); toast('اتسجل رصيدك');
       return;
     }
+    if (f.id === 'qform') { quickAdd($('q-in').value); return; }
     if (f.id === 'trform') {
       var dirs = $('t-dir').value.split('>');
       var tamt = norm($('t-amt').value);
@@ -1403,6 +1509,7 @@ body { margin: 0; }
     if (act === 'undo') {
       if (ui.undo && ui.undo.type === 'exp' && ui.undo.item) { state.expenses.push(ui.undo.item); }
       if (ui.undo && ui.undo.type === 'inc' && ui.undo.item) { state.income.push(ui.undo.item); }
+      if (ui.undo && ui.undo.type === 'expnew') { var uidEx = ui.undo.id; state.expenses = state.expenses.filter(function (x) { return x.id !== uidEx; }); }
       if (ui.undo && ui.undo.type === 'trnew') { var uidTr = ui.undo.id; state.transfers = state.transfers.filter(function (t) { return t.id !== uidTr; }); }
       ui.undo = null; $('toast').hidden = true; save(); render(); return;
     }
@@ -1432,6 +1539,17 @@ body { margin: 0; }
     if (act === 'cancel-bal') { ui.editBal = false; render(); return; }
     if (act === 'show-tr') { ui.showTransfer = true; ui.editBal = false; render(); return; }
     if (act === 'cancel-tr') { ui.showTransfer = false; render(); return; }
+    if (act === 'fq-add') {
+      var src = null;
+      var sid = el.getAttribute('data-id');
+      state.expenses.forEach(function (e) { if (e.id === sid) { src = e; } });
+      if (!src) { return; }
+      var nrec = { id: uid(), date: todayStr(), title: src.title, amount: Number(src.amount) || 0, cat: src.cat, sub: src.sub || '', pay: src.pay || '', note: '' };
+      state.expenses.push(nrec);
+      ui.undo = { type: 'expnew', id: nrec.id };
+      save(); render(); toast('اتسجل: ' + nrec.title + ' ' + fmt(nrec.amount), true);
+      return;
+    }
     if (act === 'pkd-edit') { ui.pkDay = el.getAttribute('data-d'); render(); return; }
     if (act === 'pkd-cancel') { ui.pkDay = null; render(); return; }
     if (act === 'pko-show') { ui.pkOther = !ui.pkOther; render(); return; }
