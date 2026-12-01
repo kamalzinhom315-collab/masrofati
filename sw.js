@@ -1,4 +1,4 @@
-var V = 'masrofati-v5';
+var V = 'masrofati-v6';
 var CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
