@@ -965,7 +965,9 @@ body { margin: 0; }
     var m = ui.month;
     var ex = monthExp(m);
     var inc = total(monthInc(m));
-    var spent = total(ex);
+    var spentAll = total(ex);
+    var spentV = total(ex.filter(function (e) { return accOf(e.pay) === 'visa'; }));
+    var spent = spentAll - spentV;
     var rem = inc - spent;
     var cur = todayStr().slice(0, 7);
     var days = (m === cur) ? parseInt(todayStr().slice(8, 10), 10) : daysIn(m);
@@ -977,7 +979,7 @@ body { margin: 0; }
     h += '<div class="big' + (over ? ' neg' : '') + '">' + fmt(rem) + '<small>ج.م</small></div>';
     h += '<div class="meter"><i style="width:' + pct.toFixed(1) + '%"' + (over ? ' class="neg"' : '') + '></i></div>';
     if (inc > 0) {
-      h += '<div class="sub">صرفت ' + fmt(spent) + ' من ' + fmt(inc) + ' (' + Math.round(spent / inc * 100) + '%)</div>';
+      h += '<div class="sub">صرفت ' + fmt(spent) + ' من ' + fmt(inc) + ' (' + Math.round(spent / inc * 100) + '%)' + (spentV > 0 ? ' · ومن الفيزا ' + fmt(spentV) + ' (مش محسوبة هنا)' : '') + '</div>';
     } else {
       h += '<div class="sub">سجّل دخلك الشهري من تبويب الدخل علشان يظهر المتبقي</div>';
     }
@@ -1018,6 +1020,7 @@ body { margin: 0; }
       h += '<div class="empty">مفيش مصاريف الشهر ده.<br>اضغط زر + وسجّل أول مصروف.</div>';
       return h + trendHTML(m);
     }
+    spent = spentAll;
     var by = {};
     var subs = {};
     ex.forEach(function (e) {
@@ -1272,7 +1275,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 5 (2 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 6 (3 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
