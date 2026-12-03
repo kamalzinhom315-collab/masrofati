@@ -1,4 +1,4 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="مصروفاتي"><meta name="theme-color" content="#0e0f11"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png"><title>مصروفاتي</title>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="مصروفاتي"><meta name="theme-color" content="#f4f6f5"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png"><title>مصروفاتي</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -6,18 +6,18 @@
 <style>
 /* Layout: sticky month bar, one scrolling column, fixed 4-tab bottom bar, gold quick-add button */
 :root {
-  --bg: #0e0f11;
-  --surface: #17181c;
-  --surface2: #202228;
-  --line: #2c2e35;
-  --fg: #f3f0e8;
-  --muted: #9b978c;
-  --gold: #e8b923;
-  --gold-ink: #1a1405;
-  --good: #4cc38a;
-  --bad: #ef6b5f;
+  --bg: #f4f6f5;
+  --surface: #ffffff;
+  --surface2: #e8efed;
+  --line: #dbe4e1;
+  --fg: #10231f;
+  --muted: #5d716c;
+  --gold: #0f766e;
+  --gold-ink: #ffffff;
+  --good: #15803d;
+  --bad: #c2410c;
   --font: 'Cairo', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
-  color-scheme: dark;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -65,10 +65,10 @@ button { cursor: pointer; }
 .monthbar span { min-width: 112px; text-align: center; font-weight: 600; font-size: 14px; }
 
 h2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 22px 0 8px; letter-spacing: .02em; }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; box-shadow: 0 1px 3px rgba(16, 35, 31, .06); }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 
-.hero { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px 16px; }
+.hero { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 20px 18px; box-shadow: 0 4px 16px rgba(15, 118, 110, .10); }
 .hero .lbl { color: var(--muted); font-size: 13px; }
 .hero .big { font-size: 40px; font-weight: 800; color: var(--gold); line-height: 1.2; font-variant-numeric: tabular-nums; }
 .hero .big.neg { color: var(--bad); }
@@ -79,7 +79,7 @@ h2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 22px 0 8px;
 .hero .sub { color: var(--muted); font-size: 13px; }
 
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
-.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; min-width: 0; box-shadow: 0 1px 3px rgba(16, 35, 31, .06); }
 .tile .k { color: var(--muted); font-size: 12px; }
 .tile .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tile .v.good { color: var(--good); }
@@ -104,7 +104,7 @@ h2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 22px 0 8px;
 .fq { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .fqbtn { border: 1px solid var(--line); background: var(--surface2); color: var(--fg); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .linkbtn { background: none; border: 0; color: var(--gold); font: inherit; font-size: 12px; padding: 2px 6px; cursor: pointer; }
-.bar i.near { background: #f0883e; }
+.bar i.near { background: #ea8a2f; }
 .bar i.over { background: var(--bad); }
 .cat .subs { color: var(--muted); font-size: 12px; margin-top: 4px; }
 
@@ -149,16 +149,16 @@ textarea { min-height: 90px; direction: ltr; text-align: left; font-size: 13px; 
   bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   width: 56px; height: 56px; border-radius: 50%; border: 0;
   background: var(--gold); color: var(--gold-ink); font-size: 30px; font-weight: 700; line-height: 1;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .5);
+  box-shadow: 0 8px 20px rgba(15, 118, 110, .35);
 }
 
-.sheetbg { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .6); display: flex; align-items: flex-end; justify-content: center; }
+.sheetbg { position: fixed; inset: 0; z-index: 40; background: rgba(16, 35, 31, .45); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 560px; max-height: 92%; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 20px 20px 0 0; padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
 .sheet h3 { margin: 0 0 12px; font-size: 18px; }
 .sheet .field { margin-bottom: 10px; }
 
 .toast { position: fixed; z-index: 50; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 12px; display: flex; gap: 14px; align-items: center; font-weight: 600; max-width: calc(100% - 32px); }
-.toast button { border: 0; background: transparent; color: #8a6a00; font-weight: 800; padding: 0; }
+.toast button { border: 0; background: transparent; color: #5eead4; font-weight: 800; padding: 0; }
 .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .sync { font-size: 11px; color: var(--muted); line-height: 1.3; }
 .sync.ok { color: var(--good); }
@@ -1276,7 +1276,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 7 (3 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 8 (3 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
