@@ -675,7 +675,7 @@ body { margin: 0; }
     boot();
   }
 
-  var ui = { tab: 'home', month: todayStr().slice(0, 7), filter: '', q: '', renameCat: null, editExp: null, editInc: null, editRecInc: null, editPocket: false, pkDay: null, pkOther: false, from: '', to: '', editBal: false, showTransfer: false, undo: null, toastTimer: null };
+  var ui = { tab: 'home', month: todayStr().slice(0, 7), filter: '', q: '', renameCat: null, editExp: null, editInc: null, editRecInc: null, editPocket: false, pkMode: '', pkDay: null, pkOther: false, from: '', to: '', editBal: false, showTransfer: false, undo: null, toastTimer: null };
   if (autoApply() > 0) { save(); }
   window.addEventListener('online', function () { dbs.fails = 0; if (dbs.timer) { clearTimeout(dbs.timer); dbs.timer = null; } flush(); });
   document.addEventListener('visibilitychange', function () {
@@ -843,10 +843,11 @@ body { margin: 0; }
       h += '<div class="row2"><span>جيب النهاردة</span><b class="' + (left < 0 ? 'bad' : 'good') + '">' + (left < 0 ? 'زيادة ' + fmt(-left) : 'فاضل ' + fmt(left)) + ' ج.م</b></div>';
       h += '<div class="meter"><i style="width:' + Math.min(100, sp / p * 100).toFixed(1) + '%"' + (left < 0 ? ' class="neg"' : '') + '></i></div>';
       h += '<div class="hint">نزلت بـ ' + fmt(p) + ' ج.م · صرفت كاش ' + fmt(sp) + ' ج.م</div>';
-      h += '<div class="actions"><button type="button" class="btn sm" data-act="edit-pk">تعديل المبلغ</button></div>';
+      h += '<div class="actions"><button type="button" class="btn sm" data-act="new-pk">رقم جديد</button><button type="button" class="btn sm" data-act="add-pk">+ زوّد مبلغ</button><button type="button" class="btn sm" data-act="edit-pk">تعديل</button></div>';
     } else {
-      h += '<div class="row2"><span>نزلت بكام النهاردة؟</span></div>';
-      h += '<form class="inline" id="pkform" autocomplete="off"><input type="text" inputmode="decimal" id="pk-amt" placeholder="مثال: 200" aria-label="المبلغ اللي نزلت بيه النهاردة" value="' + (has ? esc(state.pockets[d]) : '') + '"><button type="submit" class="btn gold">حفظ</button></form>';
+      var pm = has ? ui.pkMode : '';
+      h += '<div class="row2"><span>' + (pm === 'add' ? 'زوّد على جيب النهاردة (فيه ' + fmt(Number(state.pockets[d])) + ')' : (pm === 'new' ? 'رقم جديد من الأول' : 'نزلت بكام النهاردة؟')) + '</span></div>';
+      h += '<form class="inline" id="pkform" autocomplete="off"><input type="text" inputmode="decimal" id="pk-amt" placeholder="' + (pm === 'add' ? 'المبلغ الإضافي' : 'مثال: 200') + '" aria-label="المبلغ اللي نزلت بيه النهاردة" value="' + (has && !pm ? esc(state.pockets[d]) : '') + '"><button type="submit" class="btn gold">حفظ</button></form>';
       var lp = lastPocket();
       if (has) { h += '<div class="actions"><button type="button" class="btn sm" data-act="cancel-pk">إلغاء</button><button type="button" class="btn danger sm" data-act="del-pk">مسح</button></div>'; }
       else if (lp > 0) { h += '<div class="actions"><button type="button" class="btn sm" data-act="pk-same">نفس آخر مرة (' + fmt(lp) + ')</button></div>'; }
@@ -1275,7 +1276,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 6 (3 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 7 (3 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
@@ -1466,7 +1467,11 @@ body { margin: 0; }
     if (f.id === 'pkform') {
       var pa = norm($('pk-amt').value);
       var td = todayStr();
-      if (pa > 0) { state.pockets[td] = pa; } else { delete state.pockets[td]; }
+      if (ui.pkMode === 'add' && pa > 0 && pocketHas(td)) { state.pockets[td] = Number(state.pockets[td]) + pa; }
+      else if (pa > 0) { state.pockets[td] = pa; }
+      else if (ui.pkMode) { ui.pkMode = ''; ui.editPocket = false; render(); return; }
+      else { delete state.pockets[td]; }
+      ui.pkMode = '';
       ui.editPocket = false;
       save(); render();
       toast(pa > 0 ? 'اتسجل مبلغ النهاردة' : 'اتمسح مبلغ النهاردة');
@@ -1612,8 +1617,10 @@ body { margin: 0; }
     if (act === 'pkd-cancel') { ui.pkDay = null; render(); return; }
     if (act === 'pko-show') { ui.pkOther = !ui.pkOther; render(); return; }
     if (act === 'rng-clear') { ui.from = ''; ui.to = ''; render(); return; }
-    if (act === 'edit-pk') { ui.editPocket = true; render(); return; }
-    if (act === 'cancel-pk') { ui.editPocket = false; render(); return; }
+    if (act === 'edit-pk') { ui.editPocket = true; ui.pkMode = ''; render(); return; }
+    if (act === 'new-pk') { ui.editPocket = true; ui.pkMode = 'new'; render(); return; }
+    if (act === 'add-pk') { ui.editPocket = true; ui.pkMode = 'add'; render(); return; }
+    if (act === 'cancel-pk') { ui.editPocket = false; ui.pkMode = ''; render(); return; }
     if (act === 'del-pk') { delete state.pockets[todayStr()]; ui.editPocket = false; save(); render(); toast('اتمسح مبلغ النهاردة'); return; }
     if (act === 'pk-same') { state.pockets[todayStr()] = lastPocket(); save(); render(); toast('اتسجل مبلغ النهاردة'); return; }
     if (act === 'ren-cat') { ui.renameCat = parseInt(el.getAttribute('data-i'), 10); render(); return; }
