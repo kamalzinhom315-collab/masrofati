@@ -77,6 +77,8 @@ h2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 22px 0 8px;
 .meter i { display: block; height: 100%; background: var(--gold); border-radius: 99px; }
 .meter i.neg { background: var(--bad); }
 .hero .sub { color: var(--muted); font-size: 13px; }
+.hero .split { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.hero .split b { color: var(--fg); font-variant-numeric: tabular-nums; }
 
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; min-width: 0; box-shadow: 0 1px 3px rgba(16, 35, 31, .06); }
@@ -807,6 +809,7 @@ body { margin: 0; }
       h += '<div class="field"><label for="t-dir">النوع</label><select id="t-dir"><option value="visa>cash">سحبت كاش من الفيزا</option><option value="cash>visa">حطيت كاش في الفيزا</option></select></div>';
       h += '<div class="field"><label for="t-amt">المبلغ (ج.م)</label><input type="text" inputmode="decimal" id="t-amt" placeholder="0"></div></div>';
       h += '<div class="actions"><button type="submit" class="btn gold">تسجيل</button><button type="button" class="btn" data-act="cancel-tr">إلغاء</button></div></form>';
+      h += '<div class="hint">لو سحبت كاش من الفيزا، المبلغ بيتضاف على المتبقي من دخل الشهر ومعروض منفصل عن المرتب.</div>';
     } else {
       h += '<div class="row2"><span>على الفيزا</span><b class="num' + (v !== null && v < 0 ? ' bad' : '') + '">' + fmt(v || 0) + ' ج.م</b></div>';
       h += '<div class="actions" style="margin-top:8px"><button type="button" class="btn sm" data-act="edit-bal">تعديل الرصيد</button><button type="button" class="btn sm" data-act="show-tr">سحب أو إيداع</button></div>';
@@ -1119,21 +1122,31 @@ body { margin: 0; }
     var m = ui.month;
     var ex = monthExp(m);
     var inc = total(monthInc(m));
+    var wd = 0;
+    state.transfers.forEach(function (t) {
+      if (String(t.date).slice(0, 7) !== m || t.date > todayStr()) { return; }
+      if (t.from === 'visa' && t.to === 'cash') { wd += Number(t.amount) || 0; }
+      if (t.from === 'cash' && t.to === 'visa') { wd -= Number(t.amount) || 0; }
+    });
+    var pot = inc + wd;
     var spentAll = total(ex);
     var spentV = total(ex.filter(function (e) { return accOf(e.pay) === 'visa'; }));
     var spent = spentAll - spentV;
-    var rem = inc - spent;
+    var rem = pot - spent;
     var cur = todayStr().slice(0, 7);
     var days = (m === cur) ? parseInt(todayStr().slice(8, 10), 10) : daysIn(m);
     var avg = days > 0 ? spent / days : 0;
-    var pct = inc > 0 ? Math.min(100, spent / inc * 100) : (spent > 0 ? 100 : 0);
+    var pct = pot > 0 ? Math.min(100, spent / pot * 100) : (spent > 0 ? 100 : 0);
     var over = rem < 0;
     var h = '';
     h += '<section class="hero"><div class="lbl">المتبقي من دخل الشهر</div>';
     h += '<div class="big' + (over ? ' neg' : '') + '">' + fmt(rem) + '<small>ج.م</small></div>';
     h += '<div class="meter"><i style="width:' + pct.toFixed(1) + '%"' + (over ? ' class="neg"' : '') + '></i></div>';
-    if (inc > 0) {
-      h += '<div class="sub">صرفت ' + fmt(spent) + ' من ' + fmt(inc) + ' (' + Math.round(spent / inc * 100) + '%)' + (spentV > 0 ? ' · ومن الفيزا ' + fmt(spentV) + ' (مش محسوبة هنا)' : '') + '</div>';
+    if (wd !== 0) {
+      h += '<div class="split"><span>المرتب <b>' + fmt(inc) + '</b></span><span>' + (wd > 0 ? 'كاش مسحوب من الفيزا' : 'كاش اتحط في الفيزا') + ' <b>' + fmt(Math.abs(wd)) + '</b></span></div>';
+    }
+    if (pot > 0) {
+      h += '<div class="sub">صرفت ' + fmt(spent) + ' من ' + fmt(pot) + ' (' + Math.round(spent / pot * 100) + '%)' + (spentV > 0 ? ' · ومن الفيزا ' + fmt(spentV) + ' (مش محسوبة هنا)' : '') + '</div>';
     } else {
       h += '<div class="sub">سجّل دخلك الشهري من تبويب الدخل علشان يظهر المتبقي</div>';
     }
@@ -1149,12 +1162,12 @@ body { margin: 0; }
     h += '<div class="tile"><div class="k">عدد المصاريف</div><div class="v">' + ex.length + '</div></div>';
     h += '</div>';
 
-    h += forecastHTML(m, spent, inc);
+    h += forecastHTML(m, spent, pot);
     var goal = Number(state.goal) || 0;
     if (goal > 0) {
       h += '<div class="card" style="margin-top:10px"><div class="row2"><span>هدف الادخار ' + fmt(goal) + ' ج.م</span>';
-      if (inc > 0) {
-        var cap = inc - goal;
+      if (pot > 0) {
+        var cap = pot - goal;
         var left = cap - spent;
         h += '<b class="' + (left < 0 ? 'bad' : 'good') + '">' + (left < 0 ? 'تعديت بـ ' + fmt(-left) : 'المتاح للصرف ' + fmt(left)) + '</b></div>';
         var cp = cap > 0 ? Math.min(100, spent / cap * 100) : 100;
@@ -1430,7 +1443,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 10 (9 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 11 (10 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
