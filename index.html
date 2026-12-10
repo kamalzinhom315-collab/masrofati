@@ -813,6 +813,11 @@ body { margin: 0; }
     } else {
       h += '<div class="row2"><span>على الفيزا</span><b class="num' + (v !== null && v < 0 ? ' bad' : '') + '">' + fmt(v || 0) + ' ج.م</b></div>';
       h += '<div class="actions" style="margin-top:8px"><button type="button" class="btn sm" data-act="edit-bal">تعديل الرصيد</button><button type="button" class="btn sm" data-act="show-tr">سحب أو إيداع</button></div>';
+      var trs = state.transfers.filter(function (t) { return String(t.date).slice(0, 7) === ui.month; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+      trs.forEach(function (t) {
+        var wdr = t.from === 'visa';
+        h += '<div class="pkrow">' + (wdr ? 'سحبت من الفيزا ' : 'حطيت في الفيزا ') + fmt(Number(t.amount) || 0) + ' ج.م · ' + dLabel(t.date) + '<button type="button" class="linkbtn" data-act="del-tr" data-id="' + esc(t.id) + '">حذف</button></div>';
+      });
     }
     return h + '</div>';
   }
@@ -1443,7 +1448,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 11 (10 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 12 (10 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
@@ -1735,6 +1740,17 @@ body { margin: 0; }
     if (act === 'tab') { ui.catView = null; ui.tab = el.getAttribute('data-tab'); ui.editInc = null; ui.editRecInc = null; render(); window.scrollTo(0, 0); return; }
     if (act === 'prev') { ui.month = shiftMonth(ui.month, 1); ui.editInc = null; ui.editRecInc = null; render(); return; }
     if (act === 'next') { ui.month = shiftMonth(ui.month, -1); ui.editInc = null; ui.editRecInc = null; render(); return; }
+    if (act === 'del-tr') {
+      var trId = el.getAttribute('data-id');
+      var trKeep = null;
+      state.transfers.forEach(function (t) { if (t.id === trId) { trKeep = t; } });
+      if (trKeep) {
+        state.transfers = state.transfers.filter(function (t) { return t.id !== trId; });
+        ui.undo = { type: 'tr', item: trKeep };
+        save(); render(); toast('اتحذف التحويل', true);
+      }
+      return;
+    }
     if (act === 'add-exp') { openExp(null); return; }
     if (act === 'edit-exp') { openExp(el.getAttribute('data-id')); return; }
     if (act === 'close') { closeExp(); return; }
@@ -1742,6 +1758,7 @@ body { margin: 0; }
     if (act === 'undo') {
       if (ui.undo && ui.undo.type === 'exp' && ui.undo.item) { state.expenses.push(ui.undo.item); }
       if (ui.undo && ui.undo.type === 'inc' && ui.undo.item) { state.income.push(ui.undo.item); }
+      if (ui.undo && ui.undo.type === 'tr' && ui.undo.item) { state.transfers.push(ui.undo.item); }
       if (ui.undo && ui.undo.type === 'expnew') { var uidEx = ui.undo.id; state.expenses = state.expenses.filter(function (x) { return x.id !== uidEx; }); }
       if (ui.undo && ui.undo.type === 'trnew') { var uidTr = ui.undo.id; state.transfers = state.transfers.filter(function (t) { return t.id !== uidTr; }); }
       ui.undo = null; $('toast').hidden = true; save(); render(); return;
