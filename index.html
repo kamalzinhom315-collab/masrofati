@@ -1176,6 +1176,8 @@ body { margin: 0; }
     var m = ui.month;
     var ex = monthExp(m);
     var inc = total(monthInc(m));
+    var incV = total(monthInc(m).filter(function (i) { return (i.acc || 'visa') === 'visa'; }));
+    var incC = inc - incV;
     var wd = 0;
     state.transfers.forEach(function (t) {
       if (String(t.date).slice(0, 7) !== m || t.date > todayStr()) { return; }
@@ -1184,7 +1186,7 @@ body { margin: 0; }
     });
     var ln = 0;
     loanMoves().forEach(function (mv) { if (mv.acc === 'cash' && String(mv.date).slice(0, 7) === m && mv.date <= todayStr()) { ln += mv.d; } });
-    var pot = inc + wd + ln;
+    var pot = incC + wd + ln;
     var spentAll = total(ex);
     var spentV = total(ex.filter(function (e) { return accOf(e.pay) === 'visa'; }));
     var spent = spentAll - spentV;
@@ -1198,8 +1200,9 @@ body { margin: 0; }
     h += '<section class="hero"><div class="lbl">المتبقي من دخل الشهر</div>';
     h += '<div class="big' + (over ? ' neg' : '') + '">' + fmt(rem) + '<small>ج.م</small></div>';
     h += '<div class="meter"><i style="width:' + pct.toFixed(1) + '%"' + (over ? ' class="neg"' : '') + '></i></div>';
-    if (wd !== 0 || ln !== 0) {
-      h += '<div class="split"><span>المرتب <b>' + fmt(inc) + '</b></span>';
+    if (wd !== 0 || ln !== 0 || incV > 0) {
+      h += '<div class="split"><span>دخل كاش <b>' + fmt(incC) + '</b></span>';
+      if (incV > 0) { h += '<span>دخل على الفيزا (لوحده) <b>' + fmt(incV) + '</b></span>'; }
       if (wd !== 0) { h += '<span>' + (wd > 0 ? 'كاش مسحوب من الفيزا' : 'كاش اتحط في الفيزا') + ' <b>' + fmt(Math.abs(wd)) + '</b></span>'; }
       if (ln !== 0) { h += '<span>' + (ln < 0 ? 'سلف كاش خرجت' : 'سلف كاش دخلت') + ' <b>' + fmt(Math.abs(ln)) + '</b></span>'; }
       h += '</div>';
@@ -1502,7 +1505,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 13 (10 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 14 (17 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
