@@ -343,6 +343,7 @@ body { margin: 0; }
       pockets: (s.pockets && typeof s.pockets === 'object' && !Array.isArray(s.pockets)) ? s.pockets : {},
       transfers: Array.isArray(s.transfers) ? s.transfers : [],
       loans: Array.isArray(s.loans) ? s.loans : [],
+      investments: Array.isArray(s.investments) ? s.investments : [],
       accounts: normAcc(s.accounts)
     };
   }
@@ -390,7 +391,7 @@ body { margin: 0; }
   }
   function docsFromState() {
     var out = {};
-    out.meta = { v: 1, cats: state.cats, recurring: state.recurring, recIncome: state.recIncome, applied: state.applied, goal: state.goal, accounts: state.accounts, budgets: state.budgets, loans: state.loans };
+    out.meta = { v: 1, cats: state.cats, recurring: state.recurring, recIncome: state.recIncome, applied: state.applied, goal: state.goal, accounts: state.accounts, budgets: state.budgets, loans: state.loans, investments: state.investments };
     var mo = {};
     function bucket(m) { if (!mo[m]) { mo[m] = { expenses: [], income: [], pockets: {}, transfers: [] }; } return mo[m]; }
     state.expenses.forEach(function (e) { bucket(String(e.date).slice(0, 7)).expenses.push(e); });
@@ -418,7 +419,7 @@ body { margin: 0; }
         if (d.pockets && typeof d.pockets === 'object') { Object.keys(d.pockets).forEach(function (k) { pk[k] = d.pockets[k]; }); }
       }
     });
-    return fix({ expenses: ex, income: inc, pockets: pk, transfers: tr, accounts: meta.accounts, cats: meta.cats, recurring: meta.recurring, recIncome: meta.recIncome, applied: meta.applied, goal: meta.goal, budgets: meta.budgets, loans: meta.loans });
+    return fix({ expenses: ex, income: inc, pockets: pk, transfers: tr, accounts: meta.accounts, cats: meta.cats, recurring: meta.recurring, recIncome: meta.recIncome, applied: meta.applied, goal: meta.goal, budgets: meta.budgets, loans: meta.loans, investments: meta.investments });
   }
   function unionById(a, b) {
     var seen = {};
@@ -445,6 +446,7 @@ body { margin: 0; }
       budgets: (function () { var o = {}; var q; for (q in l.budgets) { o[q] = l.budgets[q]; } for (q in r.budgets) { o[q] = r.budgets[q]; } return o; })(),
       transfers: unionById(r.transfers, l.transfers),
       loans: unionById(r.loans, l.loans),
+      investments: unionById(r.investments, l.investments),
       accounts: (function () {
         var o = {};
         ['cash', 'visa'].forEach(function (k) { o[k] = (l.accounts[k].set && l.accounts[k].at > r.accounts[k].at) ? l.accounts[k] : r.accounts[k]; });
@@ -592,6 +594,7 @@ body { margin: 0; }
       setStatus('loading');
       refresh();
       ensureCode();
+      setTimeout(function () { if (window.__refreshPrices) { window.__refreshPrices(); } }, 2000);
       try {
         chan = sb.channel('md_' + uid).on('postgres_changes', { event: '*', schema: 'public', table: 'masrofati_docs', filter: 'user_id=eq.' + uid }, function () { refresh(); }).subscribe();
       } catch (e2) { chan = null; }
@@ -685,12 +688,21 @@ body { margin: 0; }
         });
       }).catch(function () { booting = false; setStatus('err'); });
     }
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { if (uidNow) { refresh(); } else { boot(); } } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { if (uidNow) { refresh(); if (window.__refreshPrices) { window.__refreshPrices(); } } else { boot(); } } });
     window.addEventListener('online', function () { dbs.fails = 0; if (uidNow) { if (dbs.ready) { flush(); } refresh(); } else { boot(); } });
+    window.__fetchPrices = function (cb) {
+      if (!uidNow) { cb(null); return; }
+      sb.functions.invoke('gold-prices', { body: {} }).then(function (r) {
+        if (r && r.data && r.data.prices) { cb({ prices: r.data.prices, at: r.data.updated_at }); return; }
+        return sb.from('masrofati_prices').select('data,updated_at').eq('id', 'gold').maybeSingle().then(function (q) {
+          if (q && q.data && q.data.data) { cb({ prices: q.data.data, at: q.data.updated_at }); } else { cb(null); }
+        });
+      }).catch(function () { cb(null); });
+    };
     boot();
   }
 
-  var ui = { tab: 'home', month: todayStr().slice(0, 7), filter: '', q: '', renameCat: null, editExp: null, editInc: null, editRecInc: null, editPocket: false, loanForm: false, payLoan: '', catView: null, pkMode: '', pkDay: null, pkOther: false, from: '', to: '', editBal: false, showTransfer: false, undo: null, toastTimer: null };
+  var ui = { tab: 'home', month: todayStr().slice(0, 7), filter: '', q: '', renameCat: null, editExp: null, editInc: null, editRecInc: null, editPocket: false, invForm: false, invSell: '', invPrice: '', loanForm: false, payLoan: '', catView: null, pkMode: '', pkDay: null, pkOther: false, from: '', to: '', editBal: false, showTransfer: false, undo: null, toastTimer: null };
   if (autoApply() > 0) { save(); }
   window.addEventListener('online', function () { dbs.fails = 0; if (dbs.timer) { clearTimeout(dbs.timer); dbs.timer = null; } flush(); });
   document.addEventListener('visibilitychange', function () {
@@ -795,8 +807,120 @@ body { margin: 0; }
       }
     });
     loanMoves().forEach(function (mv) { if (mv.acc === k && counts(a, mv.date, mv.id)) { v += mv.d; } });
+    invMoves().forEach(function (mv) { if (mv.acc === k && counts(a, mv.date, mv.id)) { v += mv.d; } });
     return Math.round(v * 100) / 100;
   }
+  /* ---------- investments: gold, silver, anything you hold ---------- */
+  var INV = {
+    g24: { n: 'ذهب عيار 24', u: 'جرام', k: '24' },
+    g21: { n: 'ذهب عيار 21', u: 'جرام', k: '21' },
+    g18: { n: 'ذهب عيار 18', u: 'جرام', k: '18' },
+    g14: { n: 'ذهب عيار 14', u: 'جرام', k: '14' },
+    gpound: { n: 'جنيه ذهب', u: 'جنيه', k: 'pound' },
+    silver: { n: 'فضة', u: 'جرام', k: '' },
+    other: { n: 'أخرى', u: 'وحدة', k: '' }
+  };
+  var pricesData = null;
+  var pricesAt = '';
+  var pricesBusy = false;
+  try {
+    var pc = JSON.parse(localStorage.getItem('masrofati_prices') || 'null');
+    if (pc && pc.prices) { pricesData = pc.prices; pricesAt = pc.at || ''; }
+  } catch (ep) {}
+  function invMoves() {
+    var out = [];
+    state.investments.forEach(function (h) {
+      out.push({ id: h.id, date: h.date, acc: h.acc, d: -(Number(h.paid) || 0) });
+      if (h.sold) { out.push({ id: h.sold.id, date: h.sold.date, acc: h.sold.acc, d: Number(h.sold.amount) || 0 }); }
+    });
+    return out;
+  }
+  function unitPrice(h) {
+    if (Number(h.price) > 0) { return { p: Number(h.price), auto: false }; }
+    var d = INV[h.kind] || INV.other;
+    if (pricesData && d.k) {
+      if (d.k === 'pound' && pricesData.pound > 0) { return { p: pricesData.pound, auto: true }; }
+      if (pricesData.karats && pricesData.karats[d.k] && pricesData.karats[d.k].buy > 0) { return { p: pricesData.karats[d.k].buy, auto: true }; }
+    }
+    return { p: 0, auto: false };
+  }
+  function refreshPrices(force) {
+    if (!window.__fetchPrices || pricesBusy || !state.investments.length) { return; }
+    var fresh = pricesAt && (Date.now() - new Date(pricesAt).getTime() < 20 * 60 * 1000);
+    if (fresh && !force) { return; }
+    pricesBusy = true;
+    window.__fetchPrices(function (r) {
+      pricesBusy = false;
+      if (r && r.prices) {
+        pricesData = r.prices; pricesAt = r.at || new Date().toISOString();
+        try { localStorage.setItem('masrofati_prices', JSON.stringify({ prices: pricesData, at: pricesAt })); } catch (e) {}
+      } else if (force) { toast('مقدرتش أجيب السعر دلوقتي'); }
+      render();
+    });
+  }
+  window.__refreshPrices = function () { refreshPrices(false); };
+  function investHTML() {
+    refreshPrices(false);
+    var held = state.investments.filter(function (h) { return !h.sold; });
+    var totPaid = 0;
+    var totNow = 0;
+    var unknown = false;
+    held.forEach(function (h) {
+      totPaid += Number(h.paid) || 0;
+      var up = unitPrice(h);
+      if (up.p > 0) { totNow += up.p * (Number(h.qty) || 0); } else { unknown = true; }
+    });
+    var h = '<div class="card" style="margin-top:10px"><div class="row2"><span>الاستثمارات</span><span class="hint" style="margin:0">' + (held.length ? 'مدفوع ' + fmt(totPaid) : '') + '</span></div>';
+    if (held.length && !unknown) {
+      var pl = totNow - totPaid;
+      h += '<div class="row2" style="margin-top:4px"><span>قيمتها دلوقتي</span><b class="num">' + fmt(totNow) + ' ج.م</b></div>';
+      h += '<div class="row2"><span>' + (pl >= 0 ? 'مكسب' : 'خسارة') + '</span><b class="num ' + (pl >= 0 ? 'good' : 'bad') + '">' + (pl >= 0 ? '+' : '-') + fmt(Math.abs(pl)) + ' ج.م (' + (totPaid > 0 ? (Math.round(pl / totPaid * 1000) / 10) : 0) + '٪)</b></div>';
+    }
+    if (pricesData && pricesData.karats && pricesData.karats['21']) {
+      h += '<div class="pkrow">سعر شراء الصايغ منك: عيار 21 = ' + fmt(pricesData.karats['21'].buy) + ' · عيار 24 = ' + fmt((pricesData.karats['24'] || {}).buy || 0) + (pricesAt ? ' · تحديث ' + new Date(pricesAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '') + '<button type="button" class="linkbtn" data-act="refresh-prices">تحديث</button></div>';
+    } else if (held.some(function (x) { return !!(INV[x.kind] || INV.other).k; })) {
+      h += '<div class="pkrow">سعر الذهب لسه ماجاش.<button type="button" class="linkbtn" data-act="refresh-prices">جرّب تاني</button></div>';
+    }
+    if (ui.invForm) {
+      var ko = '';
+      Object.keys(INV).forEach(function (k) { ko += '<option value="' + k + '">' + INV[k].n + '</option>'; });
+      h += '<form id="invform" autocomplete="off" style="margin-top:8px"><div class="grid2"><div class="field"><label for="v-kind">النوع</label><select id="v-kind">' + ko + '</select></div>';
+      h += '<div class="field"><label for="v-acc">دفعت من</label><select id="v-acc">' + accOpts('cash') + '</select></div></div>';
+      h += '<div class="grid2"><div class="field"><label for="v-qty">الكمية (جرام / عدد)</label><input type="text" inputmode="decimal" id="v-qty" placeholder="مثال: 5"></div>';
+      h += '<div class="field"><label for="v-paid">إجمالي اللي دفعته (ج.م)</label><input type="text" inputmode="decimal" id="v-paid" placeholder="0"></div></div>';
+      h += '<div class="field"><label for="v-name">اسم (اختياري)</label><input type="text" id="v-name" placeholder="مثال: سبيكة، خاتم"></div>';
+      h += '<div class="actions"><button type="submit" class="btn gold">تسجيل</button><button type="button" class="btn" data-act="cancel-inv">إلغاء</button></div></form>';
+      h += '<div class="hint">كاش: بيتخصم من المتبقي من دخل الشهر. فيزا: بيتخصم من رصيد الفيزا. الفضة والأنواع التانية بتحط سعرها بنفسك.</div>';
+    } else {
+      h += '<div class="actions" style="margin-top:8px"><button type="button" class="btn sm" data-act="show-inv">+ شراء استثمار</button></div>';
+    }
+    state.investments.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).forEach(function (x) {
+      var d = INV[x.kind] || INV.other;
+      var title = d.n + (x.name ? ' (' + esc(x.name) + ')' : '');
+      var qty = Number(x.qty) || 0;
+      var up = unitPrice(x);
+      var line = title + ' · ' + qty + ' ' + d.u + ' · دفعت ' + fmt(Number(x.paid) || 0) + ' (' + (x.acc === 'visa' ? 'فيزا' : 'كاش') + ') · ' + dLabel(x.date);
+      if (x.sold) {
+        var rp = (Number(x.sold.amount) || 0) - (Number(x.paid) || 0);
+        line += ' · اتباع بـ ' + fmt(Number(x.sold.amount) || 0) + ' (' + (rp >= 0 ? 'مكسب ' : 'خسارة ') + fmt(Math.abs(rp)) + ')';
+      } else if (up.p > 0) {
+        var vnow = up.p * qty;
+        var pl2 = vnow - (Number(x.paid) || 0);
+        line += ' · دلوقتي ' + fmt(vnow) + ' (' + (pl2 >= 0 ? 'مكسب ' : 'خسارة ') + fmt(Math.abs(pl2)) + ')';
+      } else { line += ' · حط سعره'; }
+      h += '<div class="pkrow">' + line;
+      if (!x.sold) { h += '<button type="button" class="linkbtn" data-act="sell-inv" data-id="' + esc(x.id) + '">بعت</button><button type="button" class="linkbtn" data-act="price-inv" data-id="' + esc(x.id) + '">سعر</button>'; }
+      h += '<button type="button" class="linkbtn" data-act="del-inv" data-id="' + esc(x.id) + '">حذف</button></div>';
+      if (ui.invSell === x.id) {
+        h += '<form id="sellform" data-id="' + esc(x.id) + '" autocomplete="off" class="inline"><input type="text" inputmode="decimal" id="s-amt" aria-label="اتباع بكام" placeholder="اتباع بكام" value="' + (up.p > 0 ? Math.round(up.p * qty) : '') + '"><select id="s-acc" aria-label="استلمت فين">' + accOpts('cash') + '</select><button type="submit" class="btn gold sm">تسجيل</button><button type="button" class="btn sm" data-act="cancel-sell">إلغاء</button></form>';
+      }
+      if (ui.invPrice === x.id) {
+        h += '<form id="priceform" data-id="' + esc(x.id) + '" autocomplete="off" class="inline"><input type="text" inputmode="decimal" id="pr-amt" aria-label="سعر الوحدة" placeholder="سعر ' + d.u + ' دلوقتي" value="' + (Number(x.price) > 0 ? x.price : '') + '"><button type="submit" class="btn gold sm">حفظ</button><button type="button" class="btn sm" data-act="cancel-price">إلغاء</button></form>';
+      }
+    });
+    return h + '</div>';
+  }
+
   /* ---------- loans: money lent to / borrowed from people ---------- */
   function loanMoves() {
     var out = [];
@@ -1186,7 +1310,9 @@ body { margin: 0; }
     });
     var ln = 0;
     loanMoves().forEach(function (mv) { if (mv.acc === 'cash' && String(mv.date).slice(0, 7) === m && mv.date <= todayStr()) { ln += mv.d; } });
-    var pot = incC + wd + ln;
+    var iv = 0;
+    invMoves().forEach(function (mv) { if (mv.acc === 'cash' && String(mv.date).slice(0, 7) === m && mv.date <= todayStr()) { iv += mv.d; } });
+    var pot = incC + wd + ln + iv;
     var spentAll = total(ex);
     var spentV = total(ex.filter(function (e) { return accOf(e.pay) === 'visa'; }));
     var spent = spentAll - spentV;
@@ -1200,10 +1326,11 @@ body { margin: 0; }
     h += '<section class="hero"><div class="lbl">المتبقي من دخل الشهر</div>';
     h += '<div class="big' + (over ? ' neg' : '') + '">' + fmt(rem) + '<small>ج.م</small></div>';
     h += '<div class="meter"><i style="width:' + pct.toFixed(1) + '%"' + (over ? ' class="neg"' : '') + '></i></div>';
-    if (wd !== 0 || ln !== 0 || incV > 0) {
+    if (wd !== 0 || ln !== 0 || iv !== 0 || incV > 0) {
       h += '<div class="split"><span>دخل كاش <b>' + fmt(incC) + '</b></span>';
       if (incV > 0) { h += '<span>دخل على الفيزا (لوحده) <b>' + fmt(incV) + '</b></span>'; }
       if (wd !== 0) { h += '<span>' + (wd > 0 ? 'كاش مسحوب من الفيزا' : 'كاش اتحط في الفيزا') + ' <b>' + fmt(Math.abs(wd)) + '</b></span>'; }
+      if (iv !== 0) { h += '<span>' + (iv < 0 ? 'استثمار كاش خرج' : 'بيع استثمار كاش دخل') + ' <b>' + fmt(Math.abs(iv)) + '</b></span>'; }
       if (ln !== 0) { h += '<span>' + (ln < 0 ? 'سلف كاش خرجت' : 'سلف كاش دخلت') + ' <b>' + fmt(Math.abs(ln)) + '</b></span>'; }
       h += '</div>';
     }
@@ -1215,7 +1342,7 @@ body { margin: 0; }
     h += '</section>';
     h += '<form class="inline" id="qform" autocomplete="off" style="margin-top:10px"><input type="text" id="q-in" placeholder="اكتب بسرعة: غدا 45 كاش" aria-label="إضافة سريعة"><button type="submit" class="btn gold">أضف</button></form>';
     h += freqHTML();
-    if (m === todayStr().slice(0, 7)) { h += walletHTML() + loansHTML() + pocketCardHTML(); }
+    if (m === todayStr().slice(0, 7)) { h += walletHTML() + loansHTML() + investHTML() + pocketCardHTML(); }
     h += insightsHTML(m, ex);
     h += '<div class="tiles">';
     h += '<div class="tile"><div class="k">الدخل</div><div class="v good">' + fmt(inc) + '</div></div>';
@@ -1505,7 +1632,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 14 (17 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 15 (18 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
@@ -1662,6 +1789,36 @@ body { margin: 0; }
       return;
     }
     if (f.id === 'qform') { quickAdd($('q-in').value); return; }
+    if (f.id === 'invform') {
+      var vq = norm($('v-qty').value);
+      var vp = norm($('v-paid').value);
+      if (!(vq > 0) || !(vp > 0)) { toast('اكتب الكمية والمبلغ'); return; }
+      var vrec = { id: uid(), date: todayStr(), kind: $('v-kind').value, name: ($('v-name').value || '').trim(), qty: vq, paid: vp, acc: $('v-acc').value, price: 0, sold: null };
+      state.investments.push(vrec);
+      ui.invForm = false;
+      ui.undo = { type: 'invnew', id: vrec.id };
+      save(); render(); toast('اتسجل الاستثمار', true);
+      refreshPrices(true);
+      return;
+    }
+    if (f.id === 'sellform') {
+      var sid = f.getAttribute('data-id');
+      var samt = norm($('s-amt').value);
+      if (!(samt > 0)) { toast('اكتب اتباع بكام'); return; }
+      state.investments.forEach(function (x) { if (x.id === sid) { x.sold = { id: uid(), date: todayStr(), amount: samt, acc: $('s-acc').value }; } });
+      ui.invSell = '';
+      ui.undo = { type: 'sellnew', id: sid };
+      save(); render(); toast('اتسجل البيع', true);
+      return;
+    }
+    if (f.id === 'priceform') {
+      var pid2 = f.getAttribute('data-id');
+      var pv = norm($('pr-amt').value);
+      state.investments.forEach(function (x) { if (x.id === pid2) { x.price = pv > 0 ? pv : 0; } });
+      ui.invPrice = '';
+      save(); render();
+      return;
+    }
     if (f.id === 'loanform') {
       var lamt = norm($('l-amt').value);
       if (!(lamt > 0)) { toast('اكتب المبلغ'); return; }
@@ -1823,6 +1980,24 @@ body { margin: 0; }
     if (act === 'tab') { ui.catView = null; ui.tab = el.getAttribute('data-tab'); ui.editInc = null; ui.editRecInc = null; render(); window.scrollTo(0, 0); return; }
     if (act === 'prev') { ui.month = shiftMonth(ui.month, 1); ui.editInc = null; ui.editRecInc = null; render(); return; }
     if (act === 'next') { ui.month = shiftMonth(ui.month, -1); ui.editInc = null; ui.editRecInc = null; render(); return; }
+    if (act === 'show-inv') { ui.invForm = true; render(); return; }
+    if (act === 'cancel-inv') { ui.invForm = false; render(); return; }
+    if (act === 'sell-inv') { ui.invSell = el.getAttribute('data-id'); ui.invPrice = ''; render(); return; }
+    if (act === 'cancel-sell') { ui.invSell = ''; render(); return; }
+    if (act === 'price-inv') { ui.invPrice = el.getAttribute('data-id'); ui.invSell = ''; render(); return; }
+    if (act === 'cancel-price') { ui.invPrice = ''; render(); return; }
+    if (act === 'refresh-prices') { refreshPrices(true); return; }
+    if (act === 'del-inv') {
+      var iid = el.getAttribute('data-id');
+      var ikeep = null;
+      state.investments.forEach(function (x) { if (x.id === iid) { ikeep = x; } });
+      if (ikeep) {
+        state.investments = state.investments.filter(function (x) { return x.id !== iid; });
+        ui.undo = { type: 'inv', item: ikeep };
+        save(); render(); toast('اتحذف الاستثمار', true);
+      }
+      return;
+    }
     if (act === 'show-loan') { ui.loanForm = true; render(); return; }
     if (act === 'cancel-loan') { ui.loanForm = false; render(); return; }
     if (act === 'pay-loan') { ui.payLoan = el.getAttribute('data-id'); render(); return; }
@@ -1857,6 +2032,9 @@ body { margin: 0; }
       if (ui.undo && ui.undo.type === 'exp' && ui.undo.item) { state.expenses.push(ui.undo.item); }
       if (ui.undo && ui.undo.type === 'inc' && ui.undo.item) { state.income.push(ui.undo.item); }
       if (ui.undo && ui.undo.type === 'tr' && ui.undo.item) { state.transfers.push(ui.undo.item); }
+      if (ui.undo && ui.undo.type === 'inv' && ui.undo.item) { state.investments.push(ui.undo.item); }
+      if (ui.undo && ui.undo.type === 'invnew') { var uidIv = ui.undo.id; state.investments = state.investments.filter(function (x) { return x.id !== uidIv; }); }
+      if (ui.undo && ui.undo.type === 'sellnew') { var uidSl = ui.undo.id; state.investments.forEach(function (x) { if (x.id === uidSl) { x.sold = null; } }); }
       if (ui.undo && ui.undo.type === 'loan' && ui.undo.item) { state.loans.push(ui.undo.item); }
       if (ui.undo && ui.undo.type === 'loannew') { var uidLn = ui.undo.id; state.loans = state.loans.filter(function (x) { return x.id !== uidLn; }); }
       if (ui.undo && ui.undo.type === 'paynew') { var uLoan = ui.undo.loan; var uPay = ui.undo.id; state.loans.forEach(function (l) { if (l.id === uLoan) { l.pays = (l.pays || []).filter(function (p) { return p.id !== uPay; }); } }); }
