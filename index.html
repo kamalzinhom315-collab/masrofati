@@ -344,6 +344,7 @@ body { margin: 0; }
       transfers: Array.isArray(s.transfers) ? s.transfers : [],
       loans: Array.isArray(s.loans) ? s.loans : [],
       investments: Array.isArray(s.investments) ? s.investments : [],
+      nwHist: (s.nwHist && typeof s.nwHist === 'object') ? s.nwHist : {},
       accounts: normAcc(s.accounts)
     };
   }
@@ -391,7 +392,7 @@ body { margin: 0; }
   }
   function docsFromState() {
     var out = {};
-    out.meta = { v: 1, cats: state.cats, recurring: state.recurring, recIncome: state.recIncome, applied: state.applied, goal: state.goal, accounts: state.accounts, budgets: state.budgets, loans: state.loans, investments: state.investments };
+    out.meta = { v: 1, cats: state.cats, recurring: state.recurring, recIncome: state.recIncome, applied: state.applied, goal: state.goal, accounts: state.accounts, budgets: state.budgets, loans: state.loans, investments: state.investments, nwHist: state.nwHist };
     var mo = {};
     function bucket(m) { if (!mo[m]) { mo[m] = { expenses: [], income: [], pockets: {}, transfers: [] }; } return mo[m]; }
     state.expenses.forEach(function (e) { bucket(String(e.date).slice(0, 7)).expenses.push(e); });
@@ -419,7 +420,7 @@ body { margin: 0; }
         if (d.pockets && typeof d.pockets === 'object') { Object.keys(d.pockets).forEach(function (k) { pk[k] = d.pockets[k]; }); }
       }
     });
-    return fix({ expenses: ex, income: inc, pockets: pk, transfers: tr, accounts: meta.accounts, cats: meta.cats, recurring: meta.recurring, recIncome: meta.recIncome, applied: meta.applied, goal: meta.goal, budgets: meta.budgets, loans: meta.loans, investments: meta.investments });
+    return fix({ expenses: ex, income: inc, pockets: pk, transfers: tr, accounts: meta.accounts, cats: meta.cats, recurring: meta.recurring, recIncome: meta.recIncome, applied: meta.applied, goal: meta.goal, budgets: meta.budgets, loans: meta.loans, investments: meta.investments, nwHist: meta.nwHist });
   }
   function unionById(a, b) {
     var seen = {};
@@ -447,6 +448,7 @@ body { margin: 0; }
       transfers: unionById(r.transfers, l.transfers),
       loans: unionById(r.loans, l.loans),
       investments: unionById(r.investments, l.investments),
+      nwHist: Object.assign({}, r.nwHist || {}, l.nwHist || {}),
       accounts: (function () {
         var o = {};
         ['cash', 'visa'].forEach(function (k) { o[k] = (l.accounts[k].set && l.accounts[k].at > r.accounts[k].at) ? l.accounts[k] : r.accounts[k]; });
@@ -810,6 +812,53 @@ body { margin: 0; }
     invMoves().forEach(function (mv) { if (mv.acc === k && counts(a, mv.date, mv.id)) { v += mv.d; } });
     return Math.round(v * 100) / 100;
   }
+  /* ---------- net worth ---------- */
+  function nwHTML(cashRem) {
+    var visa = balanceOf('visa');
+    var invNow = 0;
+    var estimated = false;
+    state.investments.forEach(function (x) {
+      if (x.sold) { return; }
+      var up = unitPrice(x);
+      if (up.p > 0) { invNow += up.p * (Number(x.qty) || 0); } else { invNow += Number(x.paid) || 0; estimated = true; }
+    });
+    var lent = 0;
+    var owe = 0;
+    state.loans.forEach(function (l) { if (l.dir === 'lent') { lent += loanLeft(l); } else { owe += loanLeft(l); } });
+    var cash = Math.max(0, cashRem);
+    var total = Math.round(((visa || 0) + cash + invNow + lent - owe) * 100) / 100;
+    var td = todayStr();
+    var hist = state.nwHist || (state.nwHist = {});
+    if (hist[td] === undefined || Math.abs(hist[td] - total) >= 1) {
+      hist[td] = Math.round(total);
+      var ks = Object.keys(hist).sort();
+      while (ks.length > 400) { delete hist[ks.shift()]; }
+      save();
+    }
+    var keys = Object.keys(hist).sort().slice(-60);
+    var h = '<div class="card" style="margin-top:10px"><div class="row2"><span>صافي ثروتك</span><span class="hint" style="margin:0">كل اللي ليك ناقص اللي عليك</span></div>';
+    h += '<div class="num" style="font-size:32px;font-weight:800;color:var(--gold);margin:4px 0">' + fmt(total) + ' <small style="font-size:14px;color:var(--muted)">ج.م</small></div>';
+    if (keys.length >= 2) {
+      var first = hist[keys[0]];
+      var diff = total - first;
+      var mn = Infinity;
+      var mx = -Infinity;
+      keys.forEach(function (k) { if (hist[k] < mn) { mn = hist[k]; } if (hist[k] > mx) { mx = hist[k]; } });
+      var rng = (mx - mn) || 1;
+      var pts = keys.map(function (k, i) { return (i / (keys.length - 1) * 296 + 2).toFixed(1) + ',' + (52 - (hist[k] - mn) / rng * 46).toFixed(1); }).join(' ');
+      h += '<svg viewBox="0 0 300 56" width="100%" height="56" role="img" aria-label="تغير صافي الثروة" preserveAspectRatio="none"><polyline points="' + pts + '" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
+      h += '<div class="pkrow">' + (diff >= 0 ? 'زادت ' : 'نقصت ') + fmt(Math.abs(diff)) + ' ج.م من ' + dLabel(keys[0]) + '</div>';
+    } else {
+      h += '<div class="pkrow">بدأنا نتابع النهاردة. الرسم بيظهر من بكرة.</div>';
+    }
+    h += '<div class="row2"><span class="lbl">رصيد الفيزا</span><b class="num">' + (visa === null ? 'مش محدد' : fmt(visa)) + '</b></div>';
+    h += '<div class="row2"><span class="lbl">الكاش (المتبقي من الشهر)</span><b class="num">' + fmt(cash) + '</b></div>';
+    if (state.investments.length) { h += '<div class="row2"><span class="lbl">الاستثمارات' + (estimated ? ' (بعضها بسعر الشراء)' : '') + '</span><b class="num">' + fmt(invNow) + '</b></div>'; }
+    if (lent > 0) { h += '<div class="row2"><span class="lbl">ليك عند الناس</span><b class="num">' + fmt(lent) + '</b></div>'; }
+    if (owe > 0) { h += '<div class="row2"><span class="lbl">عليك للناس</span><b class="num bad">-' + fmt(owe) + '</b></div>'; }
+    return h + '</div>';
+  }
+
   /* ---------- investments: gold, silver, anything you hold ---------- */
   var INV = {
     g24: { n: 'ذهب عيار 24', u: 'جرام', k: '24' },
@@ -1344,7 +1393,7 @@ body { margin: 0; }
     h += '</section>';
     h += '<form class="inline" id="qform" autocomplete="off" style="margin-top:10px"><input type="text" id="q-in" placeholder="اكتب بسرعة: غدا 45 كاش" aria-label="إضافة سريعة"><button type="submit" class="btn gold">أضف</button></form>';
     h += freqHTML();
-    if (m === todayStr().slice(0, 7)) { h += walletHTML() + loansHTML() + investHTML() + pocketCardHTML(); }
+    if (m === todayStr().slice(0, 7)) { h += nwHTML(rem) + walletHTML() + loansHTML() + investHTML() + pocketCardHTML(); }
     h += insightsHTML(m, ex);
     h += '<div class="tiles">';
     h += '<div class="tile"><div class="k">الدخل</div><div class="v good">' + fmt(inc) + '</div></div>';
@@ -1634,7 +1683,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 16 (23 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 17 (23 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
