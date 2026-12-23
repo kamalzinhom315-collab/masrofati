@@ -1183,20 +1183,21 @@ body { margin: 0; }
     });
     return h + '</div>';
   }
-  function forecastHTML(m, spent, inc) {
+  function forecastHTML(m, spent, inc, fixed) {
+    fixed = fixed || 0;
     if (m !== todayStr().slice(0, 7)) { return ''; }
     var day = parseInt(todayStr().slice(8, 10), 10);
     var dim = daysIn(m);
     if (day < 3 || !(spent > 0)) { return ''; }
-    var avg = spent / day;
-    var proj = avg * dim;
+    var avg = (spent - fixed) / day;
+    var proj = fixed + avg * dim;
     var left = dim - day;
     var msg = 'على معدل صرفك (' + fmt(avg) + ' في اليوم) هتصرف حوالي ' + fmt(proj) + ' ج.م الشهر ده.';
     var cls = '';
     if (inc > 0) {
       if (spent >= inc) { msg = 'صرفت كل دخل الشهر ده بالفعل.'; cls = 'bad'; }
       else if (proj > inc) {
-        var dd = Math.floor(inc / avg);
+        var dd = avg > 0 ? Math.floor((inc - fixed) / avg) : dim;
         msg = 'على المعدل ده فلوسك هتخلص حوالي يوم ' + dd + ' من الشهر، يعني قبل الآخر بـ ' + (dim - dd) + ' يوم.';
         cls = 'bad';
       } else { msg = 'على معدل صرفك (' + fmt(avg) + ' في اليوم) هتخلّص الشهر وفاضلك حوالي ' + fmt(inc - proj) + ' ج.م.'; cls = 'good'; }
@@ -1370,7 +1371,8 @@ body { margin: 0; }
     var rem = pot - spent;
     var cur = todayStr().slice(0, 7);
     var days = (m === cur) ? parseInt(todayStr().slice(8, 10), 10) : daysIn(m);
-    var avg = days > 0 ? spent / days : 0;
+    var fixedC = total(ex.filter(function (e) { return e.note === 'ثابت' && accOf(e.pay) !== 'visa'; }));
+    var avg = days > 0 ? (spent - fixedC) / days : 0;
     var pct = pot > 0 ? Math.min(100, spent / pot * 100) : (spent > 0 ? 100 : 0);
     var over = rem < 0;
     var h = '';
@@ -1398,11 +1400,11 @@ body { margin: 0; }
     h += '<div class="tiles">';
     h += '<div class="tile"><div class="k">الدخل</div><div class="v good">' + fmt(inc) + '</div></div>';
     h += '<div class="tile"><div class="k">المصروف</div><div class="v">' + fmt(spent) + '</div></div>';
-    h += '<div class="tile"><div class="k">متوسط المصروف اليومي</div><div class="v">' + fmt(avg) + '</div></div>';
+    h += '<div class="tile"><div class="k">متوسط المصروف اليومي (من غير الثوابت)</div><div class="v">' + fmt(avg) + '</div></div>';
     h += '<div class="tile"><div class="k">عدد المصاريف</div><div class="v">' + ex.length + '</div></div>';
     h += '</div>';
 
-    h += forecastHTML(m, spent, pot);
+    h += forecastHTML(m, spent, pot, fixedC);
     var goal = Number(state.goal) || 0;
     if (goal > 0) {
       h += '<div class="card" style="margin-top:10px"><div class="row2"><span>هدف الادخار ' + fmt(goal) + ' ج.م</span>';
@@ -1683,7 +1685,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 17 (23 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 18 (23 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
