@@ -885,12 +885,14 @@ body { margin: 0; }
       var ko = '';
       Object.keys(INV).forEach(function (k) { ko += '<option value="' + k + '">' + INV[k].n + '</option>'; });
       h += '<form id="invform" autocomplete="off" style="margin-top:8px"><div class="grid2"><div class="field"><label for="v-kind">النوع</label><select id="v-kind">' + ko + '</select></div>';
-      h += '<div class="field"><label for="v-acc">دفعت من</label><select id="v-acc">' + accOpts('cash') + '</select></div></div>';
+      h += '<div class="field"><label for="v-acc">دفعت من</label><select id="v-acc">' + accOpts('cash') + '<option value="none">اشتريتها قبل كده (ما تتخصمش)</option></select></div></div>';
       h += '<div class="grid2"><div class="field"><label for="v-qty">الكمية (جرام / عدد)</label><input type="text" inputmode="decimal" id="v-qty" placeholder="مثال: 5"></div>';
-      h += '<div class="field"><label for="v-paid">إجمالي اللي دفعته (ج.م)</label><input type="text" inputmode="decimal" id="v-paid" placeholder="0"></div></div>';
+      h += '<div class="field"><label for="v-date">تاريخ الشراء</label><input type="date" id="v-date" value="' + todayStr() + '" max="' + todayStr() + '"></div></div>';
+      h += '<div class="grid2"><div class="field"><label for="v-unit">سعر الجرام / الوحدة وقتها</label><input type="text" inputmode="decimal" id="v-unit" placeholder="مثال: 7300"></div>';
+      h += '<div class="field"><label for="v-paid">أو إجمالي اللي دفعته</label><input type="text" inputmode="decimal" id="v-paid" placeholder="0"></div></div>';
       h += '<div class="field"><label for="v-name">اسم (اختياري)</label><input type="text" id="v-name" placeholder="مثال: سبيكة، خاتم"></div>';
       h += '<div class="actions"><button type="submit" class="btn gold">تسجيل</button><button type="button" class="btn" data-act="cancel-inv">إلغاء</button></div></form>';
-      h += '<div class="hint">كاش: بيتخصم من المتبقي من دخل الشهر. فيزا: بيتخصم من رصيد الفيزا. الفضة والأنواع التانية بتحط سعرها بنفسك.</div>';
+      h += '<div class="hint">كاش: بيتخصم من المتبقي من دخل الشهر. فيزا: بيتخصم من رصيد الفيزا. "اشتريتها قبل كده": بتتسجل للمتابعة بس من غير ما تخصم حاجة. الفضة والأنواع التانية بتحط سعرها بنفسك.</div>';
     } else {
       h += '<div class="actions" style="margin-top:8px"><button type="button" class="btn sm" data-act="show-inv">+ شراء استثمار</button></div>';
     }
@@ -899,7 +901,7 @@ body { margin: 0; }
       var title = d.n + (x.name ? ' (' + esc(x.name) + ')' : '');
       var qty = Number(x.qty) || 0;
       var up = unitPrice(x);
-      var line = title + ' · ' + qty + ' ' + d.u + ' · دفعت ' + fmt(Number(x.paid) || 0) + ' (' + (x.acc === 'visa' ? 'فيزا' : 'كاش') + ') · ' + dLabel(x.date);
+      var line = title + ' · ' + qty + ' ' + d.u + ' · دفعت ' + fmt(Number(x.paid) || 0) + ' (' + (x.acc === 'visa' ? 'فيزا' : (x.acc === 'none' ? 'قبل التطبيق' : 'كاش')) + ') · ' + dLabel(x.date);
       if (x.sold) {
         var rp = (Number(x.sold.amount) || 0) - (Number(x.paid) || 0);
         line += ' · اتباع بـ ' + fmt(Number(x.sold.amount) || 0) + ' (' + (rp >= 0 ? 'مكسب ' : 'خسارة ') + fmt(Math.abs(rp)) + ')';
@@ -1632,7 +1634,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 15 (18 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 16 (23 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
@@ -1792,8 +1794,12 @@ body { margin: 0; }
     if (f.id === 'invform') {
       var vq = norm($('v-qty').value);
       var vp = norm($('v-paid').value);
-      if (!(vq > 0) || !(vp > 0)) { toast('اكتب الكمية والمبلغ'); return; }
-      var vrec = { id: uid(), date: todayStr(), kind: $('v-kind').value, name: ($('v-name').value || '').trim(), qty: vq, paid: vp, acc: $('v-acc').value, price: 0, sold: null };
+      var vu = norm($('v-unit').value);
+      if (!(vp > 0) && vu > 0 && vq > 0) { vp = Math.round(vq * vu * 100) / 100; }
+      if (!(vq > 0) || !(vp > 0)) { toast('اكتب الكمية وسعر الجرام أو الإجمالي'); return; }
+      var vd = $('v-date').value || todayStr();
+      if (vd > todayStr()) { vd = todayStr(); }
+      var vrec = { id: uid(), date: vd, kind: $('v-kind').value, name: ($('v-name').value || '').trim(), qty: vq, paid: vp, acc: $('v-acc').value, price: 0, sold: null };
       state.investments.push(vrec);
       ui.invForm = false;
       ui.undo = { type: 'invnew', id: vrec.id };
