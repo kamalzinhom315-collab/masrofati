@@ -271,6 +271,7 @@ body { margin: 0; }
   function $(id) { return document.getElementById(id); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  var FIXCAT = 'مصاريف ثابتة';
   function todayStr() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -778,7 +779,21 @@ body { margin: 0; }
     });
     return n;
   }
-  function autoApply() { var c = todayStr().slice(0, 7); return applyRecInc(c) + applyRecExp(c); }
+  function ensureFixCat() {
+    var has = false;
+    state.cats.forEach(function (c) { if (c.name === FIXCAT) { has = true; } });
+    if (!has) { state.cats.push({ name: FIXCAT, subs: [] }); }
+  }
+  function migrateFixed() {
+    if (state.applied.mig_fixcat) { return 0; }
+    var n = 0;
+    state.recurring.forEach(function (r) { if (r.cat !== FIXCAT) { r.cat = FIXCAT; r.sub = ''; n++; } });
+    state.expenses.forEach(function (e) { if (e.note === 'ثابت' && e.cat !== FIXCAT) { e.cat = FIXCAT; e.sub = ''; n++; } });
+    if (n > 0 || state.recurring.length) { ensureFixCat(); }
+    state.applied.mig_fixcat = true;
+    return n + 1;
+  }
+  function autoApply() { var c = todayStr().slice(0, 7); return migrateFixed() + applyRecInc(c) + applyRecExp(c); }
 
   /* ---------- Visa balance (cash in hand is not tracked; the daily pocket covers it) ---------- */
   var ACCN = { cash: 'كاش', visa: 'فيزا' };
@@ -1679,13 +1694,13 @@ body { margin: 0; }
     h += '<form class="card" id="recform" autocomplete="off" style="margin-top:10px">';
     h += '<div class="grid2"><div class="field"><label for="r-title">البيان (اختياري)</label><input type="text" id="r-title" placeholder="اشتراك إنترنت"></div>';
     h += '<div class="field"><label for="r-amount">المبلغ (ج.م)</label><input type="text" inputmode="decimal" id="r-amount" required></div></div>';
-    h += '<div class="grid2"><div class="field"><label for="r-cat">الفئة</label><select id="r-cat">' + catOptions(state.cats.length ? state.cats[0].name : '') + '</select></div>';
-    h += '<div class="field"><label for="r-day">يوم الشهر</label><input type="text" inputmode="numeric" id="r-day" value="1" required></div></div>';
+    h += '<div class="grid2"><div class="field"><label for="r-day">يوم الشهر</label><input type="text" inputmode="numeric" id="r-day" value="1" required></div>';
+    h += '<div class="field"><label>الفئة</label><div class="hint" style="margin:10px 0 0">هتتسجل تحت "مصاريف ثابتة"</div></div></div>';
     h += '<div class="actions"><button type="submit" class="btn gold">إضافة مصروف ثابت</button></div>';
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 18 (23 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 19 (26 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
@@ -1995,10 +2010,11 @@ body { margin: 0; }
       var a = norm($('r-amount').value);
       var d = Math.round(norm($('r-day').value));
       if (!(a > 0)) { toast('اكتب المبلغ'); return; }
-      if (!t) { t = $('r-cat').value || 'مصروف ثابت'; }
+      if (!t) { t = 'مصروف ثابت'; }
       if (d < 1) { d = 1; }
       if (d > 31) { d = 31; }
-      var nr = { id: uid(), title: t, amount: a, cat: $('r-cat').value, sub: '', day: d };
+      var nr = { id: uid(), title: t, amount: a, cat: FIXCAT, sub: '', day: d };
+      ensureFixCat();
       state.recurring.push(nr);
       var cm = todayStr().slice(0, 7);
       if (cm + '-' + pad(Math.min(d, daysIn(cm))) <= todayStr()) { state.applied[nr.id + '_' + cm] = true; }
