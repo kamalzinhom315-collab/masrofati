@@ -1011,7 +1011,7 @@ body { margin: 0; }
     return state.loans.filter(function (l) { return l.due && l.due <= m && loanLeft(l) > 0; });
   }
   function payFormHTML(l, left, acc) {
-    return '<form id="payform" data-id="' + esc(l.id) + '" autocomplete="off" class="inline"><input type="text" inputmode="decimal" id="p-amt" aria-label="المبلغ" value="' + left + '"><select id="p-acc" aria-label="على إيه">' + accOpts(acc) + '</select><button type="submit" class="btn gold sm">تسجيل</button><button type="button" class="btn sm" data-act="cancel-pay">إلغاء</button></form>';
+    return '<form id="payform" data-id="' + esc(l.id) + '" autocomplete="off" class="inline"><input type="text" inputmode="decimal" id="p-amt" aria-label="المبلغ" value="' + left + '"><select id="p-acc" aria-label="على إيه">' + accOpts(acc) + '</select><input type="date" id="p-date" aria-label="تاريخ السداد" value="' + todayStr() + '"><button type="submit" class="btn gold sm">تسجيل</button><button type="button" class="btn sm" data-act="cancel-pay">إلغاء</button></form>';
   }
   function dueMonthOpts(sel) {
     var h = '<option value="">من غير ميعاد</option>';
@@ -1066,6 +1066,12 @@ body { margin: 0; }
       if (left > 0) { h += '<button type="button" class="linkbtn" data-act="due-loan" data-id="' + esc(l.id) + '">ميعاد</button>'; }
       if (left > 0) { h += '<button type="button" class="linkbtn" data-act="pay-loan" data-id="' + esc(l.id) + '">' + (lent ? 'استلمت' : 'سدّدت') + '</button>'; }
       h += '<button type="button" class="linkbtn" data-act="del-loan" data-id="' + esc(l.id) + '">حذف</button></div>';
+      (l.pays || []).forEach(function (pp) {
+        h += '<div class="pkrow" style="opacity:.85">↳ ' + (lent ? 'استلمت ' : 'سدّدت ') + fmt(Number(pp.amount) || 0) + ' ج.م · ' + dLabel(pp.date) + ' <button type="button" class="linkbtn" data-act="pdate-loan" data-id="' + esc(pp.id) + '">تغيير التاريخ</button></div>';
+        if (ui.payDate === pp.id) {
+          h += '<form id="pdateform" data-id="' + esc(pp.id) + '" data-loan="' + esc(l.id) + '" autocomplete="off" class="inline"><input type="date" id="pd-date" aria-label="التاريخ" value="' + esc(pp.date) + '"><button type="submit" class="btn gold sm">حفظ</button><button type="button" class="btn sm" data-act="cancel-pdate">إلغاء</button></form>';
+        }
+      });
       if (ui.dueLoan === l.id) {
         h += '<form id="dueform" data-id="' + esc(l.id) + '" autocomplete="off" class="inline"><select id="d-m" aria-label="الشهر">' + dueMonthOpts(l.due || '') + '</select><button type="submit" class="btn gold sm">حفظ</button><button type="button" class="btn sm" data-act="cancel-due">إلغاء</button></form>';
       }
@@ -1746,7 +1752,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 20 (30 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 21 (30 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
@@ -1948,6 +1954,16 @@ body { margin: 0; }
       save(); render(); toast('اتسجلت السلفة', true);
       return;
     }
+    if (f.id === 'pdateform') {
+      var pdId = f.getAttribute('data-id');
+      var pdNew = $('pd-date').value;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(pdNew)) {
+        state.loans.forEach(function (l) { (l.pays || []).forEach(function (pp) { if (pp.id === pdId) { pp.date = pdNew; } }); });
+      }
+      ui.payDate = '';
+      save(); render(); toast('اتغير تاريخ السداد');
+      return;
+    }
     if (f.id === 'dueform') {
       var dlid = f.getAttribute('data-id');
       state.loans.forEach(function (l) { if (l.id === dlid) { if ($('d-m').value) { l.due = $('d-m').value; } else { delete l.due; } } });
@@ -1964,7 +1980,8 @@ body { margin: 0; }
       if (!pl) { return; }
       pamt = Math.min(pamt, loanLeft(pl));
       if (!(pamt > 0)) { ui.payLoan = ''; render(); return; }
-      var prec = { id: uid(), date: todayStr(), amount: pamt, acc: $('p-acc').value };
+      var pdv = $('p-date').value;
+      var prec = { id: uid(), date: /^\d{4}-\d{2}-\d{2}$/.test(pdv) ? pdv : todayStr(), amount: pamt, acc: $('p-acc').value };
       pl.pays = (pl.pays || []).concat([prec]);
       ui.payLoan = '';
       ui.undo = { type: 'paynew', loan: pid, id: prec.id };
@@ -2127,6 +2144,8 @@ body { margin: 0; }
     }
     if (act === 'show-loan') { ui.loanForm = true; render(); return; }
     if (act === 'cancel-loan') { ui.loanForm = false; render(); return; }
+    if (act === 'pdate-loan') { ui.payDate = el.getAttribute('data-id'); render(); return; }
+    if (act === 'cancel-pdate') { ui.payDate = ''; render(); return; }
     if (act === 'due-loan') { ui.dueLoan = el.getAttribute('data-id'); ui.payLoan = ''; render(); return; }
     if (act === 'cancel-due') { ui.dueLoan = ''; render(); return; }
     if (act === 'pay-loan') { ui.payLoan = el.getAttribute('data-id'); render(); return; }
