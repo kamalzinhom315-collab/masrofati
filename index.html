@@ -1005,6 +1005,43 @@ body { margin: 0; }
   function accOpts(sel) {
     return '<option value="cash"' + (sel === 'cash' ? ' selected' : '') + '>كاش</option><option value="visa"' + (sel === 'visa' ? ' selected' : '') + '>فيزا</option>';
   }
+  function dueLoans(m) {
+    var cur = todayStr().slice(0, 7);
+    if (m < cur) { return []; }
+    return state.loans.filter(function (l) { return l.due && l.due <= m && loanLeft(l) > 0; });
+  }
+  function payFormHTML(l, left, acc) {
+    return '<form id="payform" data-id="' + esc(l.id) + '" autocomplete="off" class="inline"><input type="text" inputmode="decimal" id="p-amt" aria-label="المبلغ" value="' + left + '"><select id="p-acc" aria-label="على إيه">' + accOpts(acc) + '</select><button type="submit" class="btn gold sm">تسجيل</button><button type="button" class="btn sm" data-act="cancel-pay">إلغاء</button></form>';
+  }
+  function dueMonthOpts(sel) {
+    var h = '<option value="">من غير ميعاد</option>';
+    var d = new Date();
+    var i;
+    for (i = 0; i < 12; i++) {
+      var dd = new Date(d.getFullYear(), d.getMonth() + i, 1);
+      var v = dd.getFullYear() + '-' + pad(dd.getMonth() + 1);
+      h += '<option value="' + v + '"' + (v === sel ? ' selected' : '') + '>' + mLabel(v) + '</option>';
+    }
+    if (sel && h.indexOf('value="' + sel + '"') < 0) { h += '<option value="' + sel + '" selected>' + mLabel(sel) + '</option>'; }
+    return h;
+  }
+  function dueHTML(m) {
+    var list = dueLoans(m);
+    if (!list.length) { return ''; }
+    var tot = 0;
+    var recv = 0;
+    list.forEach(function (l) { if (l.dir === 'lent') { recv += loanLeft(l); } else { tot += loanLeft(l); } });
+    var h = '<div class="card" style="margin-top:10px;border-color:var(--gold)"><div class="row2"><span>سلف مستحقة الشهر ده</span><b class="num">' + fmt(tot) + '</b></div>';
+    list.forEach(function (l) {
+      var left = loanLeft(l);
+      var lent = l.dir === 'lent';
+      h += '<div class="pkrow">' + (lent ? 'هتستلم من ' : 'هتسدد لـ ') + esc(l.who) + ' ' + fmt(left) + ' ج.م <button type="button" class="linkbtn" data-act="pay-loan" data-id="' + esc(l.id) + '">' + (lent ? 'استلمت' : 'سدّدت') + '</button></div>';
+      if (ui.payLoan === l.id) { h += payFormHTML(l, left, 'cash'); }
+    });
+    if (recv > 0) { h += '<div class="hint">وليك تستلم ' + fmt(recv) + ' ج.م.</div>'; }
+    h += '<div class="hint">اضغط "سدّدت" والمبلغ بيتخصم من المتبقي من دخل الشهر (كاش).</div></div>';
+    return h;
+  }
   function loansHTML() {
     var owedToMe = 0;
     var iOwe = 0;
@@ -1015,6 +1052,7 @@ body { margin: 0; }
       h += '<div class="field"><label for="l-acc">الفلوس كانت</label><select id="l-acc">' + accOpts('cash') + '</select></div></div>';
       h += '<div class="grid2"><div class="field"><label for="l-who">الاسم</label><input type="text" id="l-who" placeholder="مثال: أحمد"></div>';
       h += '<div class="field"><label for="l-amt">المبلغ (ج.م)</label><input type="text" inputmode="decimal" id="l-amt" placeholder="0"></div></div>';
+      h += '<div class="field"><label for="l-due">هتسدّدها / هتستلمها في شهر</label><select id="l-due">' + dueMonthOpts('') + '</select></div>';
       h += '<div class="actions"><button type="submit" class="btn gold">تسجيل</button><button type="button" class="btn" data-act="cancel-loan">إلغاء</button></div></form>';
       h += '<div class="hint">كاش: بيتخصم (أو يتضاف) على المتبقي من دخل الشهر. فيزا: بيتخصم (أو يتضاف) على رصيد الفيزا.</div>';
     } else {
@@ -1024,12 +1062,14 @@ body { margin: 0; }
     list.forEach(function (l) {
       var left = loanLeft(l);
       var lent = l.dir === 'lent';
-      h += '<div class="pkrow">' + (lent ? 'سلّفت ' : 'استلفت من ') + esc(l.who) + ' ' + fmt(Number(l.amount) || 0) + ' ج.م (' + (l.acc === 'visa' ? 'فيزا' : 'كاش') + ') · ' + (left > 0 ? (lent ? 'لسه ليك ' : 'لسه عليك ') + fmt(left) : 'اتسدد') + ' · ' + dLabel(l.date);
+      h += '<div class="pkrow">' + (lent ? 'سلّفت ' : 'استلفت من ') + esc(l.who) + ' ' + fmt(Number(l.amount) || 0) + ' ج.م (' + (l.acc === 'visa' ? 'فيزا' : 'كاش') + ') · ' + (left > 0 ? (lent ? 'لسه ليك ' : 'لسه عليك ') + fmt(left) : 'اتسدد') + ' · ' + dLabel(l.date) + (l.due && left > 0 ? ' · ميعادها ' + mLabel(l.due) : '');
+      if (left > 0) { h += '<button type="button" class="linkbtn" data-act="due-loan" data-id="' + esc(l.id) + '">ميعاد</button>'; }
       if (left > 0) { h += '<button type="button" class="linkbtn" data-act="pay-loan" data-id="' + esc(l.id) + '">' + (lent ? 'استلمت' : 'سدّدت') + '</button>'; }
       h += '<button type="button" class="linkbtn" data-act="del-loan" data-id="' + esc(l.id) + '">حذف</button></div>';
-      if (ui.payLoan === l.id) {
-        h += '<form id="payform" data-id="' + esc(l.id) + '" autocomplete="off" class="inline"><input type="text" inputmode="decimal" id="p-amt" aria-label="المبلغ" value="' + left + '"><select id="p-acc" aria-label="على إيه">' + accOpts(l.acc) + '</select><button type="submit" class="btn gold sm">تسجيل</button><button type="button" class="btn sm" data-act="cancel-pay">إلغاء</button></form>';
+      if (ui.dueLoan === l.id) {
+        h += '<form id="dueform" data-id="' + esc(l.id) + '" autocomplete="off" class="inline"><select id="d-m" aria-label="الشهر">' + dueMonthOpts(l.due || '') + '</select><button type="submit" class="btn gold sm">حفظ</button><button type="button" class="btn sm" data-act="cancel-due">إلغاء</button></form>';
       }
+      if (ui.payLoan === l.id && dueLoans(todayStr().slice(0, 7)).indexOf(l) < 0) { h += payFormHTML(l, left, l.acc); }
     });
     return h + '</div>';
   }
@@ -1407,10 +1447,16 @@ body { margin: 0; }
     } else {
       h += '<div class="sub">سجّل دخلك الشهري من تبويب الدخل علشان يظهر المتبقي</div>';
     }
+    var dueNow = dueLoans(m);
+    if (dueNow.length || (m > cur && state.loans.some(function (l) { return l.due === m && loanLeft(l) > 0; }))) {
+      var dueTot = 0;
+      state.loans.forEach(function (l) { if (l.dir === 'borrowed' && l.due && l.due <= m && loanLeft(l) > 0) { dueTot += loanLeft(l); } });
+      if (dueTot > 0) { h += '<div class="sub">سلف مستحقة عليك الشهر ده <b>' + fmt(dueTot) + '</b> · المتبقي بعد سدادها <b>' + fmt(rem - dueTot) + '</b></div>'; }
+    }
     h += '</section>';
     h += '<form class="inline" id="qform" autocomplete="off" style="margin-top:10px"><input type="text" id="q-in" placeholder="اكتب بسرعة: غدا 45 كاش" aria-label="إضافة سريعة"><button type="submit" class="btn gold">أضف</button></form>';
     h += freqHTML();
-    if (m === todayStr().slice(0, 7)) { h += nwHTML(rem) + walletHTML() + loansHTML() + investHTML() + pocketCardHTML(); }
+    if (m === todayStr().slice(0, 7)) { h += dueHTML(m) + nwHTML(rem) + walletHTML() + loansHTML() + investHTML() + pocketCardHTML(); }
     h += insightsHTML(m, ex);
     h += '<div class="tiles">';
     h += '<div class="tile"><div class="k">الدخل</div><div class="v good">' + fmt(inc) + '</div></div>';
@@ -1700,7 +1746,7 @@ body { margin: 0; }
     h += '<div class="hint">بيتسجل لوحده كل شهر في اليوم ده (كاش)، من غير ما تعمل حاجة. لو عدّى يومه الشهر ده بيبدأ من الشهر الجاي.</div></form>';
 
     h += syncExtra();
-    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 19 (26 ديسمبر)</div>';
+    h += '<div class="hint" style="text-align:center;margin-top:14px">إصدار التطبيق: 20 (30 ديسمبر)</div>';
     h += '<h2>نسخة احتياطية</h2><div class="card">';
     h += '<div class="hint" style="margin:0 0 8px">' + syncNote() + '</div>';
     h += '<textarea id="bk" aria-label="بيانات النسخة الاحتياطية" placeholder="الصق هنا نسخة محفوظة علشان تستوردها"></textarea>';
@@ -1895,10 +1941,18 @@ body { margin: 0; }
       var lamt = norm($('l-amt').value);
       if (!(lamt > 0)) { toast('اكتب المبلغ'); return; }
       var lrec = { id: uid(), date: todayStr(), who: ($('l-who').value || '').trim() || 'شخص', amount: lamt, dir: $('l-dir').value, acc: $('l-acc').value, pays: [] };
+      if ($('l-due').value) { lrec.due = $('l-due').value; }
       state.loans.push(lrec);
       ui.loanForm = false;
       ui.undo = { type: 'loannew', id: lrec.id };
       save(); render(); toast('اتسجلت السلفة', true);
+      return;
+    }
+    if (f.id === 'dueform') {
+      var dlid = f.getAttribute('data-id');
+      state.loans.forEach(function (l) { if (l.id === dlid) { if ($('d-m').value) { l.due = $('d-m').value; } else { delete l.due; } } });
+      ui.dueLoan = '';
+      save(); render(); toast('اتحفظ الميعاد');
       return;
     }
     if (f.id === 'payform') {
@@ -2073,6 +2127,8 @@ body { margin: 0; }
     }
     if (act === 'show-loan') { ui.loanForm = true; render(); return; }
     if (act === 'cancel-loan') { ui.loanForm = false; render(); return; }
+    if (act === 'due-loan') { ui.dueLoan = el.getAttribute('data-id'); ui.payLoan = ''; render(); return; }
+    if (act === 'cancel-due') { ui.dueLoan = ''; render(); return; }
     if (act === 'pay-loan') { ui.payLoan = el.getAttribute('data-id'); render(); return; }
     if (act === 'cancel-pay') { ui.payLoan = ''; render(); return; }
     if (act === 'del-loan') {
