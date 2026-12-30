@@ -1,4 +1,4 @@
-var V = 'masrofati-v22';
+var V = 'masrofati-v23';
 var CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -17,7 +17,7 @@ self.addEventListener('fetch', function (e) {
   var u = new URL(req.url);
   if (u.hostname.indexOf('supabase.co') >= 0) { return; }
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then(function (r) {
+    e.respondWith(fetch(req, { cache: 'no-store' }).then(function (r) {
       var cp = r.clone();
       caches.open(V).then(function (c) { c.put('./index.html', cp); });
       return r;
